@@ -83,5 +83,6 @@ require __DIR__ . '/partials/head.php';
 <div id="toast" class="toast" role="status" hidden></div>
 <script id="admin-data" type="application/json"><?= json_data(['page' => $page, 'data' => $demo]) ?></script>
 <script type="module" src="assets/js/admin.js"></script>
+<?php require __DIR__ . '/partials/interface-switcher.php'; ?>
 </body>
 </html>

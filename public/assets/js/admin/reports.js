@@ -1,3 +1,4 @@
+import { renderRequests } from './requests.js';
 import { store, branchName, newId } from './store.js';
 import {
     root,
@@ -132,6 +133,7 @@ export function renderReports() {
         )
     );
     onAction('close-shift', closeShift);
+    renderRequests({ render: renderReports });
 }
 function closingSummary(values) {
     const rows = store.data.transactions.filter(
@@ -165,6 +167,16 @@ function closeShift() {
                 )
             )
                 throw new Error('Khoảng thời gian này đã có ca được chốt. Không thể chốt trùng.');
+            if (
+                store.data.serviceRequests.some(
+                    (row) =>
+                        row.branch === values.branch &&
+                        row.status !== 'Đã xử lý' &&
+                        row.time >= `${values.date}T${values.start}` &&
+                        row.time <= `${values.date}T${values.end}`
+                )
+            )
+                throw new Error('Còn yêu cầu trong ca chưa được xử lý.');
             store.data.closings.push({ ...values, ...closingSummary(values), id: newId('CHOT') });
             renderReports();
         },

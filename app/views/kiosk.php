@@ -55,5 +55,6 @@ require __DIR__ . '/partials/head.php';
 <script id="app-config" type="application/json"><?= json_data($config) ?></script>
 <script src="assets/vendor/qrcode.js" defer></script>
 <script type="module" src="assets/js/kiosk.js"></script>
+<?php require __DIR__ . '/partials/interface-switcher.php'; ?>
 </body>
 </html>

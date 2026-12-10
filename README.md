@@ -2,7 +2,18 @@
 
 Bản UI bằng **PHP thuần + HTML/CSS + JavaScript ES Modules**, chưa dùng cơ sở dữ liệu. Gồm giao diện máy Photobooth, trang nhận ảnh và website quản lý hai cơ sở.
 
-## Chạy trên máy hiện tại
+## Chạy với XAMPP
+
+Đặt dự án tại `C:\xampp\htdocs\photobooth` và bật Apache trong XAMPP. Apache trên máy hiện tại nghe cổng 80:
+
+- Máy Photobooth: [http://localhost/photobooth/](http://localhost/photobooth/)
+- Trang nhận ảnh: [http://localhost/photobooth/public/gallery.php](http://localhost/photobooth/public/gallery.php)
+- Quản lý: [http://localhost/photobooth/public/admin.php](http://localhost/photobooth/public/admin.php)
+- Nhân viên: [http://localhost/photobooth/public/staff.php](http://localhost/photobooth/public/staff.php)
+
+`index.php` ở thư mục gốc chuyển sang `public/index.php`.
+
+## Chạy bằng máy chủ PHP riêng
 
 Mở PowerShell trong thư mục `photobooth` và chạy:
 
@@ -16,9 +27,7 @@ Hoặc chạy script hỗ trợ:
 powershell -ExecutionPolicy Bypass -File .\start-local.ps1
 ```
 
-- Máy Photobooth: http://127.0.0.1:8088/
-- Trang nhận ảnh: http://127.0.0.1:8088/gallery.php
-- Quản lý: http://127.0.0.1:8088/admin.php
+Khi chạy lệnh trên, máy chủ PHP riêng mở tại `http://127.0.0.1:8088/`. Các trang phụ dùng đường dẫn `/gallery.php`, `/admin.php` và `/staff.php` trên cùng địa chỉ này.
 
 Giữ terminal chạy máy chủ; nhấn **Ctrl+C** để dừng. Nếu cổng 8088 đã được sử dụng, dùng `-Port 8089` với script hoặc đổi cổng trong lệnh PHP.
 
@@ -28,41 +37,25 @@ Không cần Node.js, npm, Composer hay MySQL để chạy website. PHP 8.0 tr�
 
 ```text
 photobooth/
+├── index.php               Chuyển vào public như dự án grocery
 ├── app/
-│   ├── bootstrap.php         Khởi tạo cấu hình và hàm dùng chung
-│   ├── config.php            Thương hiệu, lựa chọn camera, khung và giá mẫu
-│   ├── helpers.php           Escape HTML, xuất JSON an toàn, icon giao diện
-│   ├── data/demo.php         Dữ liệu giả cho các màn hình quản lý
-│   └── views/
-│       ├── partials/         Head HTML, thương hiệu dùng chung
-│       ├── kiosk.php         Khung trang máy Photobooth
-│       ├── gallery.php       Khung trang nhận ảnh
-│       └── admin.php         Menu và bố cục quản lý
-├── public/                   Chỉ thư mục này được dùng làm web root
-│   ├── index.php             Điểm vào Photobooth
-│   ├── gallery.php           Điểm vào trang nhận ảnh
-│   ├── admin.php             Điểm vào quản lý; kiểm tra danh sách trang cho phép
-│   └── assets/
-│       ├── css/              Token chung và CSS từng khu vực
-│       ├── js/
-│       │   ├── shared.js     Tiền tệ, escape, dialog, QR và tải tệp
-│       │   ├── kiosk.js      Trạng thái và các bước chụp
-│       │   ├── gallery.js    Xem, tải ảnh và trạng thái nhận ảnh
-│       │   ├── admin.js      Khởi tạo, bộ lọc cơ sở, điều hướng
-│       │   └── admin/
-│       │       ├── store.js      Dữ liệu mẫu và lưu trong phiên trình duyệt
-│       │       ├── ui.js         Bảng, biểu mẫu và xuất CSV dùng chung
-│       │       ├── overview.js   Tổng quan
-│       │       ├── operations.js Ảnh, máy, vật tư và phụ kiện
-│       │       ├── people.js     Ca làm, chấm công, lương và tài khoản
-│       │       └── reports.js    Báo cáo và chốt ca
-│       ├── images/           Favicon và ảnh minh họa cục bộ
-│       └── vendor/           Thư viện QR, giữ nguyên mã bên thứ ba
-├── tests/ui-smoke.cjs        Kiểm thử trình duyệt tùy chọn
-└── start-local.ps1           Lệnh chạy PHP để học và xem thử
+│   ├── bootstrap.php        Nạp cấu hình và helper
+│   ├── controllers/         Điều phối bốn trang hiện có
+│   ├── data/                Dữ liệu demo cho giao diện
+│   └── views/               Giao diện và partial dùng chung
+├── config/config.php        Thương hiệu, camera, khung và giá mẫu
+├── core/helpers.php         Escape HTML, JSON và icon giao diện
+├── public/
+│   ├── index.php            Máy Photobooth
+│   ├── gallery.php          Trang nhận ảnh
+│   ├── admin.php            Trang quản lý
+│   ├── staff.php            Trang nhân viên
+│   └── assets/              CSS, JavaScript, ảnh và thư viện QR
+├── tests/                   Kiểm thử trình duyệt tùy chọn
+└── start-local.ps1          Chạy máy chủ PHP cục bộ
 ```
 
-Để tìm hiểu theo thứ tự: `public/index.php` → `app/bootstrap.php` → `app/views/kiosk.php` → `public/assets/js/kiosk.js`. Đổi màu chung trong `public/assets/css/base.css`. Sửa tên, giá và danh mục khung trong `app/config.php`. Các cấu hình giá, màu, số bản in và tên cơ sở hiện là giả định cho bản UI, cần xác nhận trước khi triển khai thật.
+Để tìm hiểu theo thứ tự: `public/index.php` → `app/bootstrap.php` → `app/controllers/KioskController.php` → `app/views/kiosk.php` → `public/assets/js/kiosk.js`. Đổi màu chung trong `public/assets/css/base.css`. Sửa tên, giá và danh mục khung trong `config/config.php`. Khi dùng máy chủ PHP riêng, `public/` là web root. Chưa có cơ sở dữ liệu nên chưa tạo thư mục `database` hay `app/models`. Các cấu hình giá, màu, số bản in và tên cơ sở hiện là giả định cho bản UI, cần xác nhận trước khi triển khai thật.
 
 ## Chức năng của bản đầu
 
@@ -100,7 +93,7 @@ Thay đổi quản lý được giữ trong **sessionStorage**, chưa lưu bền
 
 1. Chốt các màn hình, giá, quy tắc lượt chụp, quy tắc lương và ma trận quyền.
 2. Thêm repository PHP để truy cập cơ sở dữ liệu bằng PDO; giữ các file view và CSS độc lập. Dữ liệu mẫu hiện tập trung trong một file để dễ thay thế.
-3. Thêm controller/endpoint cho từng nghiệp vụ; chuyển thao tác trong các module quản lý sang gọi API. `store.js` là điểm tiếp nhận dữ liệu UI, không chứa thông tin kết nối DB.
+3. Thêm controller/endpoint cho từng nghiệp vụ; chuyển thao tác trong các module quản lý sang gọi API. `public/assets/js/admin/store.js` là điểm tiếp nhận dữ liệu UI, không chứa thông tin kết nối DB.
 4. Thêm đăng nhập, session máy chủ, CSRF và kiểm tra quyền tại **mọi endpoint**. Các vai trò hiển thị trên UI chưa phải cơ chế bảo mật.
 5. Giá và trạng thái thanh toán phải được xác nhận phía máy chủ; callback thanh toán cần chống xử lý trùng, mỗi giao dịch hợp lệ chỉ mở một lượt.
 6. Tách dữ liệu lượt chụp, thanh toán, ảnh, máy, cơ sở, vật tư, ca làm, chấm công, bảng lương và tài khoản. Khi lưu giao dịch thật, dùng ID nhân sự thay cho tên để liên kết.
@@ -116,9 +109,25 @@ Chỉ cần Node.js và Playwright nếu muốn chạy lại kiểm thử tự �
 
 ```powershell
 $env:PLAYWRIGHT_MODULE = 'đường-dẫn-tới-node_modules\playwright'
+$env:TEST_BASE_URL = 'http://localhost/photobooth/public'
 node tests/ui-smoke.cjs
+node tests/staff-smoke.cjs
 ```
 
-Máy chủ PHP phải đang chạy trên cổng 8088. Có thể đặt `TEST_BASE_URL` và `BROWSER_CHANNEL` nếu dùng URL hoặc trình duyệt khác. Ảnh kiểm tra được ghi vào `tests/artifacts/`, không phải dữ liệu ứng dụng.
+Apache phải đang chạy tại `http://localhost/photobooth/`. `TEST_BASE_URL` trỏ thẳng vào `public/` vì các bài test ghép thêm `/admin.php`, `/staff.php` và các trang khác. Có thể đặt `BROWSER_CHANNEL` để đổi trình duyệt cho `tests/ui-smoke.cjs`. Ảnh kiểm tra được ghi vào `tests/artifacts/`, không phải dữ liệu ứng dụng.
 
-Mã nguồn sử dụng PHP thuần, không có bước build. CSS/JS/PHP đã được định dạng; không chỉnh thư mục `assets/vendor` trừ khi nâng phiên bản thư viện.
+Mã nguồn sử dụng PHP thuần, không có bước build. CSS/JS/PHP đã được định dạng; không chỉnh thư mục `public/assets/vendor` trừ khi nâng phiên bản thư viện.
+
+
+## Không gian nhân viên
+
+Mở [http://localhost/photobooth/public/staff.php](http://localhost/photobooth/public/staff.php) hoặc chọn **Nhân viên** ở bộ chuyển giao diện.
+Trong **Thiết lập xem thử**, chọn nhân viên và thời điểm mô phỏng (mặc định 07/10/2026 22:00).
+
+- **Trực ca:** xem máy tại cơ sở, tra cứu giao dịch thuộc ca, ghi sự cố cho quản lý/kỹ thuật viên, đối chiếu và chốt ca rồi kết thúc ca. Chỉ giao dịch thành công được tính doanh thu; chặn chốt trùng và chốt khi còn yêu cầu chưa xử lý.
+- **Kỹ thuật viên:** kiểm tra trạng thái máy, ghi số giấy/mực thực tế, nhật ký kiểm tra và kết quả xử lý sự cố tại cơ sở được phân công. Đây là ghi nhận thực tế, chưa tự động trừ kho vật tư.
+- **Media:** xem/tải ảnh mẫu trong danh sách được cấp quyền, không mở toàn bộ kho ảnh khách.
+- **Mỗi nhân viên:** xem lịch/chấm công cá nhân và bảng lương đã duyệt của mình. Không sửa lịch, tiền lương hay quyền tài khoản.
+- Quản lý xem yêu cầu tại **Chốt ca & doanh thu**; kỹ thuật viên xem tại **Máy chụp & bảo trì**. Chuyển giao diện trong cùng tab để giữ chung dữ liệu sessionStorage.
+
+PHP dựng trang và dữ liệu mẫu; JS tách trong `public/assets/js/staff/` theo trách nhiệm. `public/assets/js/admin/requests.js` dùng chung cho luồng xử lý sự cố. Chưa có xác thực/phân quyền máy chủ, lưu cơ sở dữ liệu, gửi thông báo thật hoặc điều khiển máy chụp. Việc đóng yêu cầu chỉ ghi kết quả xử lý, không xác nhận thanh toán hay cấp lượt chụp.

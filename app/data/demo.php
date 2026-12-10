@@ -1,6 +1,6 @@
 <?php
 // Entirely fictional UI data. Replace this source with repository queries later.
-return [
+$data = [
     'branches' => ['cg' => 'Cầu Giấy', 'hd' => 'Hà Đông'],
     'equipment' => [
         [
@@ -354,3 +354,9 @@ return [
     'closings' => [],
     'movements' => [],
 ];
+
+// Ghép dữ liệu mẫu nhân viên, không thay đổi các bản ghi quản lý đã có.
+foreach (require __DIR__ . '/staff-demo.php' as $collection => $rows) {
+    $data[$collection] = array_merge($data[$collection] ?? [], $rows);
+}
+return $data;

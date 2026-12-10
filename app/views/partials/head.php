@@ -9,5 +9,9 @@
     <link rel="stylesheet" href="assets/css/base.css">
     <link rel="stylesheet" href="assets/css/<?= e($stylesheet) ?>.css">
     <link rel="stylesheet" href="assets/css/interactions.css">
+    <link rel="stylesheet" href="assets/css/interface-switcher.css">
+    <?php foreach ($extraStylesheets ?? [] as $extra): ?>
+        <link rel="stylesheet" href="assets/css/<?= e($extra) ?>.css">
+    <?php endforeach; ?>
 </head>
 <body class="<?= e($bodyClass ?? '') ?>">

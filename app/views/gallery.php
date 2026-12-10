@@ -25,5 +25,6 @@ require __DIR__ . '/partials/head.php';
 </footer>
 <div id="toast" class="toast" role="status" hidden></div>
 <script type="module" src="assets/js/gallery.js"></script>
+<?php require __DIR__ . '/partials/interface-switcher.php'; ?>
 </body>
 </html>

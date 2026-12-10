@@ -4,7 +4,20 @@ const KEY = 'photorain.admin.v1';
 let data = structuredClone(initial.data);
 try {
     const saved = JSON.parse(sessionStorage.getItem(KEY));
-    if (saved && Object.keys(data).every((key) => key in saved)) data = saved;
+    if (saved && typeof saved === 'object') {
+        const defaults = data;
+        data = { ...defaults, ...saved };
+        // Nâng phiên dữ liệu mẫu một lần, giữ các sửa đổi/khóa tài khoản hiện có.
+        if (!saved.staffUiVersion) {
+            for (const collection of ['accounts', 'shifts', 'payroll']) {
+                for (const row of defaults[collection]) {
+                    if (!data[collection].some((existing) => existing.id === row.id)) {
+                        data[collection].push(structuredClone(row));
+                    }
+                }
+            }
+        }
+    }
 } catch {
     /* A new session starts from the PHP fixtures. */
 }
@@ -17,6 +30,8 @@ for (const collection of ['equipment', 'transactions']) {
         }
     }
 }
+
+data.staffUiVersion = 1;
 
 export const store = {
     page: initial.page,
