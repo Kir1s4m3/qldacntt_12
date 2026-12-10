@@ -1424,7 +1424,7 @@ async function finishScreen() {
                         <div class="payment-actions">
                             <button id="download-strip" class="button button-primary" disabled>
                                 Tải ảnh PNG</button
-                            ><a class="button button-outline" href="gallery.php">Mở trang nhận ảnh</a>
+                            ><a class="button button-outline" href="gallery">Mở trang nhận ảnh</a>
                         </div>
                     </div>
                 </div>
@@ -1452,7 +1452,7 @@ async function finishScreen() {
             } catch {
                 toast('Bộ nhớ trình duyệt đã đầy. Bạn vẫn có thể tải ảnh trực tiếp tại đây.');
             }
-            drawQr(content.querySelector('#download-qr'), new URL('gallery.php', location.href).href);
+            drawQr(content.querySelector('#download-qr'), new URL('gallery', location.href).href);
             const button = content.querySelector('#download-strip');
             button.disabled = false;
             button.onclick = () => download(result.strip, 'photo-rain.png');

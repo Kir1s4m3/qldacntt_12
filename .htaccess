@@ -2,6 +2,14 @@ Options -Indexes -MultiViews
 RewriteEngine On
 # The project may live under htdocs. Only the public application is web content.
 RewriteRule "(^|/)\." - [F,END]
+# Redirect explicit legacy URLs. Internal rewrites and DirectoryIndex keep their URL.
+RewriteCond %{THE_REQUEST} "\s/+[^?\s]*index\.php(?:\?|\s)"
+RewriteCond %{REQUEST_URI} ^(/(?:[^/]+/)*)index\.php$
+RewriteRule ^(?:public/)?index\.php$ %1 [R=308,END]
+RewriteCond %{THE_REQUEST} "\s[^?\s]*\.php(?:\?|\s)"
+RewriteCond %{REQUEST_URI} ^(/(?:[^/]+/)*[^/]+)\.php$
+RewriteRule ^public/(admin|staff|gallery|payment-return|api/(?:gallery|media)/download)\.php$ %1 [R=308,END]
+RewriteRule ^public/(admin|staff|gallery|payment-return|api/(?:gallery|media)/download)$ public/$1.php [END]
 RewriteRule ^(?:index\.php|public/(?:index|staff|admin|gallery|payment-return)\.php)?$ - [END]
 RewriteRule ^public/api/kiosk/(?:pair|catalog|orders|retry-payment|order-status|session-state|active-session|session-progress|upload-photo|finalize-session|handoff-recovery)\.php$ - [END]
 RewriteRule ^public/api/gallery/download\.php$ - [END]

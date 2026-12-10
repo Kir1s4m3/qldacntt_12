@@ -174,7 +174,7 @@ async function run() {
         })).json();
         assert.equal(finA.complete, true);
         assert.equal(finA.link_recovered, true);
-        assert.ok(finA.gallery_url.startsWith(`${origin}/gallery.php?token=`));
+        assert.ok(finA.gallery_url.startsWith(`${origin}/gallery?token=`));
         const tokenA = new URL(finA.gallery_url).searchParams.get('token');
 
         // Stored overwrite guard: uploading different ALT_PNG to already-stored shot_3 returns 409 slot_already_stored!
@@ -195,7 +195,7 @@ async function run() {
 
         // 1-byte tamper on Storage keeping identical size & MIME -> Gallery detects checksum mismatch!
         await call(`/__test/corrupt-object?path=${encodeURIComponent(finA.collection_id + '/2')}&mode=bytes`);
-        const corruptGal = await call(`/gallery.php?token=${tokenA}`);
+        const corruptGal = await call(`/gallery?token=${tokenA}`);
         assert.match(corruptGal.text, /"state":"missing_storage"/);
 
         // Restore shot_2 with wrong PNG -> 409 slot_checksum_mismatch; then with original VALID_PNG -> 200 & Gallery ready!
@@ -214,7 +214,7 @@ async function run() {
         assert.equal((await call('/api/kiosk/upload-photo.php', { method: 'POST', cookie: cookieA, formData: fixFd })).status, 200);
 
         // Gallery ready renders JSON state=ready with 5 files, NO sample-friends.jpg!
-        const galPage = await call(`/gallery.php?token=${tokenA}`);
+        const galPage = await call(`/gallery?token=${tokenA}`);
         assert.equal(galPage.status, 200);
         assert.match(galPage.text, /"state":"ready"/);
         assert.match(galPage.text, /"required_files":5/);
@@ -227,7 +227,7 @@ async function run() {
 
         // Simulate missing object on Storage -> Gallery detects and marks 'missing' instead of serving broken/sample!
         await call(`/__test/delete-object?path=${encodeURIComponent(finA.collection_id + '/3')}`);
-        const missingPage = await call(`/gallery.php?token=${tokenA}`);
+        const missingPage = await call(`/gallery?token=${tokenA}`);
         assert.match(missingPage.text, /"state":"missing_storage"/);
         assert.equal(missingPage.text.includes('sample-friends.jpg'), false);
         assert.equal((await call(`/api/gallery/download.php?token=${tokenA}&slot=shot_3`)).status, 409);
@@ -265,19 +265,19 @@ async function run() {
             body: { session_code: sessB, frame_color: '#ffffff', caption: '', queue_print: true },
         })).json();
         const tokenB = new URL(finB.gallery_url).searchParams.get('token');
-        const galB = await call(`/gallery.php?token=${tokenB}`);
+        const galB = await call(`/gallery?token=${tokenB}`);
         assert.match(galB.text, /"state":"ready"/);
         assert.match(galB.text, /"required_files":1/);
         assert.equal((await call(`/api/gallery/download.php?token=${tokenB}&slot=shot_1`)).status, 403);
 
         // Invalid token gallery shows error without sample image
-        const badGal = await call(`/gallery.php?token=${'f'.repeat(64)}`);
+        const badGal = await call(`/gallery?token=${'f'.repeat(64)}`);
         assert.match(badGal.text, /"state":"invalid"/);
         assert.equal(badGal.text.includes('sample-friends.jpg'), false);
 
         // Expire & clean collection B and verify upload, finalize, handoff reject (410 collection_expired) & Gallery is expired (410)
         await call(`/__test/clean-collection?id=${encodeURIComponent(finB.collection_id)}`);
-        const expGal = await call(`/gallery.php?token=${tokenB}`);
+        const expGal = await call(`/gallery?token=${tokenB}`);
         assert.match(expGal.text, /"state":"expired"/);
         assert.equal((await call(`/api/gallery/download.php?token=${tokenB}&slot=final`)).status, 410);
 

@@ -9,7 +9,7 @@ require __DIR__ . '/partials/head.php';
     <div class="workspace-label">KHÔNG GIAN QUẢN LÝ</div>
     <nav aria-label="Chức năng quản lý">
         <?php foreach ($navigation as $key => [$label, $symbol]): ?>
-            <a href="admin.php?page=<?= e($key) ?>"
+            <a href="admin?page=<?= e($key) ?>"
                class="nav-item <?= $page === $key ? 'active' : '' ?>"
                <?= $page === $key ? 'aria-current="page"' : '' ?>>
                 <?= icon($symbol) ?><span><?= e($label) ?></span>
@@ -17,8 +17,8 @@ require __DIR__ . '/partials/head.php';
         <?php endforeach; ?>
     </nav>
     <div class="sidebar-bottom">
-        <a class="nav-item" href="index.php"><?= icon('camera') ?> Giao diện Photobooth</a>
-        <a class="nav-item" href="gallery.php"><?= icon('download') ?> Trang nhận ảnh</a>
+        <a class="nav-item" href="./"><?= icon('camera') ?> Giao diện Photobooth</a>
+        <a class="nav-item" href="gallery"><?= icon('download') ?> Trang nhận ảnh</a>
         <div class="sidebar-note">Một nơi. Hai cơ sở.<br>Mọi khoảnh khắc được kết nối.</div>
     </div>
 </aside>

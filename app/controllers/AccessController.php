@@ -112,7 +112,7 @@ final class AccessController
                 if ($token) {
                     $client->logout($token);
                 }
-                header('Location: ' . ($admin ? 'admin.php' : 'staff.php'), true, 303);
+                header('Location: ' . ($admin ? 'admin' : 'staff'), true, 303);
                 return true;
             }
             if ($action === 'login') {
@@ -120,7 +120,7 @@ final class AccessController
                 session_regenerate_id(true);
                 $_SESSION = ['csrf' => bin2hex(random_bytes(32))];
                 self::saveTokens($auth);
-                header('Location: ' . ($admin ? 'admin.php' : 'staff.php'), true, 303);
+                header('Location: ' . ($admin ? 'admin' : 'staff'), true, 303);
                 return true;
             }
 
@@ -290,7 +290,7 @@ final class AccessController
                             'p_verification_method' => (string) ($_POST['verification_method'] ?? 'payment_proof'),
                             'p_note' => (string) ($_POST['verification_note'] ?? ''),
                         ]);
-                        $reissuedGalleryUrl = ServerSettings::publicBaseUrl($settings) . '/gallery.php?token=' . $rawGalleryToken;
+                        $reissuedGalleryUrl = ServerSettings::publicBaseUrl($settings) . '/gallery?token=' . $rawGalleryToken;
                         $reissuedExpiresAt = (string) ($res['expires_at'] ?? '');
                         $message = 'Đã thu hồi liên kết cũ, cấp lại QR mới (giữ nguyên hạn gốc 7 ngày) và ghi nhật ký audit.';
                     }

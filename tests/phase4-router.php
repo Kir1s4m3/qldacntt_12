@@ -748,6 +748,9 @@ $storage = new Phase4FixtureStorageClient($storageDir, $origin);
 $vnpay = VnpayService::fromSettings($settings);
 
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+if (in_array($path, ['/admin', '/staff', '/gallery', '/api/gallery/download', '/api/media/download'], true)) {
+    $path .= '.php';
+}
 
 if (str_starts_with($path, '/assets/')) {
     $file = dirname(__DIR__) . '/public' . $path;

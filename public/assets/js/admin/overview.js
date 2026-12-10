@@ -20,7 +20,7 @@ export function renderOverview() {
         heading(
             'Một ngày mới, những khoảnh khắc mới.',
             'Tổng quan hoạt động hai cơ sở · dữ liệu mẫu ngày 07/10/2026',
-            /* HTML */ `<a class="button button-outline" href="admin.php?page=reports"
+            /* HTML */ `<a class="button button-outline" href="admin?page=reports"
                 >Xem báo cáo</a
             >`
         ) +
@@ -78,7 +78,7 @@ export function renderOverview() {
                             .filter((x) => x.status === 'Bảo trì')
                             .map(
                                 (row) =>
-                                    /* HTML */ `<a href="admin.php?page=equipment"
+                                    /* HTML */ `<a href="admin?page=equipment"
                                         ><span class="attention-symbol danger">!</span>
                                         <div>
                                             <strong>${e(row.name)} đang bảo trì</strong
@@ -92,7 +92,7 @@ export function renderOverview() {
                             .join('')}${low
                             .map(
                                 (row) =>
-                                    /* HTML */ `<a href="admin.php?page=inventory"
+                                    /* HTML */ `<a href="admin?page=inventory"
                                         ><span class="attention-symbol">!</span>
                                         <div>
                                             <strong>${e(row.name)} sắp hết</strong
@@ -112,13 +112,13 @@ export function renderOverview() {
             <section class="panel">
                 <div class="panel-heading">
                     <h2>Giao dịch gần đây</h2>
-                    <a class="text-link" href="admin.php?page=reports">Xem tất cả</a>
+                    <a class="text-link" href="admin?page=reports">Xem tất cả</a>
                 </div>
                 ${transactionTable(rows.slice(0, 5))}
             </section>
             <div class="section-heading">
                 <h2>Không gian đang vận hành</h2>
-                <a class="text-link" href="admin.php?page=equipment">Quản lý máy chụp</a>
+                <a class="text-link" href="admin?page=equipment">Quản lý máy chụp</a>
             </div>
             <div class="booth-grid">
                 ${machines

@@ -2,10 +2,10 @@
 // Chuyển trang để xem thử UI. Không dùng thành phần này để kiểm soát quyền.
 $currentInterface = !empty($employeeInterface) ? 'staff' : (isset($page) ? ($page === 'accounts' ? 'admin' : 'management') : 'customer');
 $interfaces = [
-    'customer' => ['Người dùng', 'Chụp ảnh tại máy Photobooth', 'index.php', 'camera'],
-    'staff' => ['Nhân viên', 'Trực ca, kỹ thuật viên và Media', 'staff.php', 'users'],
-    'management' => ['Quản lý', 'Vận hành cửa hàng và doanh thu', 'admin.php?page=overview', 'chart'],
-    'admin' => ['Admin', 'Tài khoản và phân quyền', 'admin.php?page=accounts', 'shield'],
+    'customer' => ['Người dùng', 'Chụp ảnh tại máy Photobooth', './', 'camera'],
+    'staff' => ['Nhân viên', 'Trực ca, kỹ thuật viên và Media', 'staff', 'users'],
+    'management' => ['Quản lý', 'Vận hành cửa hàng và doanh thu', 'admin?page=overview', 'chart'],
+    'admin' => ['Admin', 'Tài khoản và phân quyền', 'admin?page=accounts', 'shield'],
 ];
 ?>
 <div class="interface-switcher" id="interface-switcher">
