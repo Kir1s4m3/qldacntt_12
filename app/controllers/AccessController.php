@@ -35,14 +35,17 @@ final class AccessController
         $branches = [];
         $accounts = [];
         $sections = [];
+        $workforce = $finance = [];
         $kiosks = [];
         $opsBooths = [];
         $opsDevices = [];
         $incidentsList = [];
         $maintenanceLogs = [];
         $inventoryData = ['items' => [], 'movements' => [], 'accessory_units' => []];
+        $globalInventoryCatalog = [];
         $printJobs = [];
         $mediaLibrary = ['folders' => [], 'assets' => []];
+        $mediaCleanupJobs = [];
         $orders = [];
         $attempts = [];
         $sessions = [];
@@ -62,7 +65,7 @@ final class AccessController
             : (is_string($_POST['page'] ?? null) ? $_POST['page'] : 'overview');
         $allowedPages = [
             'overview', 'orders', 'photos', 'equipment', 'incidents',
-            'inventory', 'media', 'catalogue', 'accounts', 'operations',
+            'inventory', 'media', 'catalogue', 'accounts', 'operations', 'finance',
         ];
         if (!in_array($page, $allowedPages, true)) {
             $page = 'overview';
@@ -77,10 +80,10 @@ final class AccessController
         ];
         $action = (string) ($_POST['action'] ?? '');
 
-        $ownerOnlyActions = ['account', 'lock', 'unlock', 'update_package_price', 'set_photo_support', 'upsert_branch'];
+        $ownerOnlyActions = ['account', 'lock', 'unlock', 'update_package_price', 'set_photo_support', 'upsert_branch', 'upsert_inventory_item'];
         $managerAdminActions = [
             'booth_status', 'issue_kiosk_token', 'revoke_kiosk_token',
-            'release_booth_session', 'upsert_booth', 'upsert_inventory_item', 'delete_media_asset',
+            'release_booth_session', 'upsert_booth', 'upsert_branch_inventory_config', 'delete_media_asset',
         ];
         $techManagerActions = [
             'upsert_booth_device', 'record_booth_inspection', 'claim_incident',
@@ -155,7 +158,7 @@ final class AccessController
                     || ($role === 'staff' && !empty($membership['photo_support']));
 
                 $pageAllowed = match ($page) {
-                    'orders', 'catalogue' => $canOps,
+                    'orders', 'catalogue', 'finance' => $canOps,
                     'photos' => $canPhotoSupport,
                     'equipment', 'incidents', 'inventory' => $canEquipment,
                     'media' => $canMedia,
@@ -164,6 +167,10 @@ final class AccessController
                 };
 
                 if (!$membership
+                    || (in_array($action, ['save_staff_profile','review_payroll'], true) && $role !== 'owner')
+                    || (in_array($action, ['schedule_shift','assign_salary_policy','prepare_payroll'], true)
+                        && !in_array($role, ['owner','manager'], true))
+                    || ($action === 'close_revenue' && !$canOps)
                     || !$pageAllowed
                     || (in_array($action, $ownerOnlyActions, true) && (!$admin || $role !== 'owner'))
                     || (in_array($action, $managerAdminActions, true) && (!$admin || !in_array($role, ['owner', 'manager'], true)))
@@ -178,6 +185,30 @@ final class AccessController
 
                 // Perform POST action wrapped cleanly so domain exceptions report gracefully without wiping GET data.
                 try {
+                    $workActions = [
+                        'save_staff_profile' => ['employee','code','full_name'],
+                        'schedule_shift' => ['employee','starts','ends'],
+                        'clock_shift' => ['shift','leaving'],
+                        'assign_salary_policy' => ['employee','effective','base','hourly','criterion','bonus'],
+                        'prepare_payroll' => ['employee','first_day','last_day','kpi_met'],
+                        'review_payroll' => ['entry','approve','note'],
+                        'close_revenue' => ['starts','ends','declared','reason'],
+                    ];
+                    if (isset($workActions[$action])) {
+                        $params = ['site'=>$site];
+                        foreach ($workActions[$action] as $field) {
+                            $value = $_POST[$field] ?? '';
+                            if (!is_string($value)) throw new InvalidArgumentException('Giá trị không hợp lệ.');
+                            if (in_array($field, ['starts','ends'], true)) {
+                                $value = self::localTimestamp($value);
+                            } elseif (in_array($field, ['leaving','kpi_met','approve'], true)) {
+                                $value = $value === '1';
+                            }
+                            $params[$field] = $value;
+                        }
+                        $client->rpc($action, $token, $params);
+                        $message = 'Đã ghi nhận.';
+                    }
                     // --- Phase 2 owner actions ---
                     if ($action === 'account') {
                         $client->account($token, [
@@ -383,6 +414,7 @@ final class AccessController
                             'p_target_kind' => (string) ($_POST['target_kind'] ?? 'paper'),
                             'p_units_added' => (int) ($_POST['units_added'] ?? 0),
                             'p_note' => (string) ($_POST['note'] ?? ''),
+                            'p_idempotency_key' => self::nullIfEmpty(trim((string) ($_POST['idempotency_key'] ?? ''))),
                         ]);
                         $message = 'Đã nạp vật tư từ kho vào máy chụp (đồng bộ tồn kho & bộ đếm máy).';
                     }
@@ -439,6 +471,7 @@ final class AccessController
                     // --- Phase 5 Inventory & Print Job actions ---
                     if ($action === 'upsert_inventory_item') {
                         $itemId = trim((string) ($_POST['item_id'] ?? ''));
+                        $convRaw = trim((string) ($_POST['booth_units_per_stock_unit'] ?? ''));
                         $client->rpc('upsert_inventory_item', $token, [
                             'site' => $site,
                             'p_item_id' => $itemId !== '' ? $itemId : null,
@@ -452,11 +485,26 @@ final class AccessController
                             'p_minimum_qty' => (int) ($_POST['minimum_quantity'] ?? 10),
                             'p_opening_qty' => (int) ($_POST['opening_qty'] ?? 0),
                             'p_is_active' => isset($_POST['is_active']) || $itemId === '',
+                            'p_supply_kind' => self::nullIfEmpty(trim((string) ($_POST['supply_kind'] ?? ''))),
+                            'p_booth_units_per_stock_unit' => $convRaw !== '' ? (int) $convRaw : null,
                         ]);
-                        $message = 'Đã lưu danh mục vật tư / phụ kiện.';
+                        $message = 'Đã lưu danh mục vật tư / phụ kiện dùng chung.';
+                    }
+                    if ($action === 'upsert_branch_inventory_config') {
+                        $client->rpc('upsert_branch_inventory_config', $token, [
+                            'site' => $site,
+                            'p_item_id' => (string) ($_POST['item_id'] ?? ''),
+                            'p_minimum_qty' => (int) ($_POST['minimum_quantity'] ?? 10),
+                            'p_opening_qty' => (int) ($_POST['opening_qty'] ?? 0),
+                        ]);
+                        $message = 'Đã cập nhật cấu hình tồn kho cơ sở.';
                     }
                     if ($action === 'record_stock_movement') {
                         $reason = (string) ($_POST['reason'] ?? 'usage');
+                        if ($role === 'staff' && !in_array($reason, ['usage', 'damaged'], true)) {
+                            http_response_code(403);
+                            throw new RuntimeException('Access denied', 403);
+                        }
                         $qty = (int) ($_POST['quantity'] ?? 0);
                         $direction = (string) ($_POST['direction'] ?? 'out');
                         $delta = 0;
@@ -467,7 +515,7 @@ final class AccessController
                             $delta = -abs($qty);
                         } elseif ($reason === 'damaged') {
                             $damagedDelta = abs($qty);
-                            $delta = isset($_POST['deduct_usable']) ? -abs($qty) : 0;
+                            $delta = -abs($qty);
                         } else {
                             $delta = $direction === 'in' ? abs($qty) : ($direction === 'out' ? -abs($qty) : (int) ($_POST['delta'] ?? 0));
                             $damagedDelta = (int) ($_POST['damaged_delta'] ?? 0);
@@ -541,19 +589,44 @@ final class AccessController
                         }
                         $meta = MediaAssetValidator::validate($binary, (string) ($file['name'] ?? 'asset'));
                         $objectPath = strtolower($site) . '/' . self::uuidV4() . '.' . $meta['extension'];
+                        $folderId = trim((string) ($_POST['folder_id'] ?? ''));
+                        $assetName = trim((string) ($_POST['name'] ?? '')) ?: pathinfo($meta['file_name'], PATHINFO_FILENAME);
+                        $assetKind = (string) ($_POST['asset_kind'] ?? 'decoration');
+
+                        // Step 1: validate DB ownership/folder/name/path before touching Storage.
+                        $client->rpc('prepare_media_asset_upload', $token, [
+                            'site' => $site,
+                            'p_folder_id' => $folderId !== '' ? $folderId : null,
+                            'p_name' => $assetName,
+                            'p_asset_kind' => $assetKind,
+                            'p_object_path' => $objectPath,
+                        ]);
+
                         $mStorage = $mediaStorage ?? SupabaseStorageClient::forMediaLibrary($settings);
                         $mStorage->uploadObject($objectPath, $binary, $meta['mime_type'], false);
-                        if ($mStorage->verifyObject($objectPath) === null) {
+                        $integrity = $mStorage->verifyObjectIntegrity($objectPath, $meta['mime_type'], $meta['byte_size'], $meta['sha256'], true);
+                        if (empty($integrity['ok'])) {
+                            try {
+                                $mStorage->deleteObjects([$objectPath]);
+                            } catch (Throwable $cleanupErr) {
+                                try {
+                                    $client->rpc('record_media_cleanup_failure', $token, [
+                                        'site' => $site,
+                                        'p_asset_id' => null,
+                                        'p_object_path' => $objectPath,
+                                        'p_reason' => 'upload_rollback_failed',
+                                        'p_error' => $cleanupErr->getMessage(),
+                                    ]);
+                                } catch (Throwable $ignored) {}
+                            }
                             throw new RuntimeException('Không xác minh được tệp trên media-library.');
                         }
                         try {
-                            $folderId = trim((string) ($_POST['folder_id'] ?? ''));
-                            $assetName = trim((string) ($_POST['name'] ?? '')) ?: pathinfo($meta['file_name'], PATHINFO_FILENAME);
                             $client->rpc('create_media_asset', $token, [
                                 'site' => $site,
                                 'p_folder_id' => $folderId !== '' ? $folderId : null,
                                 'p_name' => $assetName,
-                                'p_asset_kind' => (string) ($_POST['asset_kind'] ?? 'decoration'),
+                                'p_asset_kind' => $assetKind,
                                 'p_description' => (string) ($_POST['description'] ?? ''),
                                 'p_file_name' => $meta['file_name'],
                                 'p_mime_type' => $meta['mime_type'],
@@ -564,7 +637,18 @@ final class AccessController
                         } catch (Throwable $dbErr) {
                             try {
                                 $mStorage->deleteObjects([$objectPath]);
-                            } catch (Throwable $ignored) {}
+                            } catch (Throwable $cleanupErr) {
+                                try {
+                                    $client->rpc('record_media_cleanup_failure', $token, [
+                                        'site' => $site,
+                                        'p_asset_id' => null,
+                                        'p_object_path' => $objectPath,
+                                        'p_reason' => 'upload_rollback_failed',
+                                        'p_error' => $cleanupErr->getMessage(),
+                                    ]);
+                                } catch (Throwable $ignored) {}
+                                throw new RuntimeException('upload_rollback_failed', 0, $dbErr);
+                            }
                             throw $dbErr;
                         }
                         $message = 'Đã tải lên tư liệu vào kho private media-library.';
@@ -583,17 +667,34 @@ final class AccessController
                         $message = 'Đã cập nhật thông tin tư liệu.';
                     }
                     if ($action === 'delete_media_asset') {
-                        $del = $client->rpc('delete_media_asset', $token, [
+                        $assetId = (string) ($_POST['asset_id'] ?? '');
+                        $begin = $client->rpc('begin_delete_media_asset', $token, [
                             'site' => $site,
-                            'p_asset_id' => (string) ($_POST['asset_id'] ?? ''),
+                            'p_asset_id' => $assetId,
                         ]);
-                        if (!empty($del['object_path'])) {
+                        $objectPath = (string) ($begin['object_path'] ?? '');
+                        if ($objectPath !== '') {
                             $mStorage = $mediaStorage ?? SupabaseStorageClient::forMediaLibrary($settings);
                             try {
-                                $mStorage->deleteObjects([(string) $del['object_path']]);
-                            } catch (Throwable $ignored) {}
+                                $mStorage->deleteObjects([$objectPath]);
+                            } catch (Throwable $storageErr) {
+                                try {
+                                    $client->rpc('record_media_cleanup_failure', $token, [
+                                        'site' => $site,
+                                        'p_asset_id' => $assetId,
+                                        'p_object_path' => $objectPath,
+                                        'p_reason' => 'delete_failed',
+                                        'p_error' => $storageErr->getMessage(),
+                                    ]);
+                                } catch (Throwable $ignored) {}
+                                throw new RuntimeException('delete_storage_failed', 0, $storageErr);
+                            }
                         }
-                        $message = 'Đã xóa tư liệu khỏi kho.';
+                        $client->rpc('finalize_delete_media_asset', $token, [
+                            'site' => $site,
+                            'p_asset_id' => $assetId,
+                        ]);
+                        $message = 'Đã xóa tư liệu khỏi kho và Storage.';
                     }
                 } catch (Throwable $actionError) {
                     if ($actionError->getCode() === 403 || str_contains($actionError->getMessage(), 'Access denied')) {
@@ -605,6 +706,16 @@ final class AccessController
                 }
 
                 // --- Read scoped workspace data ---
+                if ($page === 'operations') {
+                    $workforce = $client->rpc('workforce_summary', $token, ['site'=>$site]);
+                }
+                if ($page === 'finance') {
+                    $today = new DateTimeImmutable('today', new DateTimeZone('Asia/Ho_Chi_Minh'));
+                    $from = is_string($_GET['starts'] ?? null) ? $_GET['starts'] : $today->format('Y-m-d\T00:00');
+                    $until = is_string($_GET['ends'] ?? null) ? $_GET['ends'] : $today->modify('+1 day')->format('Y-m-d\T00:00');
+                    $finance = $client->rpc('finance_report', $token, ['site'=>$site,
+                        'starts'=>self::localTimestamp($from), 'ends'=>self::localTimestamp($until)]);
+                }
                 if ($admin && $role === 'owner') {
                     try {
                         $accounts = $client->rpc('branch_accounts_with_support', $token, ['site' => $site]);
@@ -725,6 +836,13 @@ final class AccessController
                     } catch (Throwable $ignored) {
                         $inventoryData = ['items' => [], 'movements' => [], 'accessory_units' => []];
                     }
+                    if ($page === 'inventory' && in_array($role, ['owner', 'manager'], true)) {
+                        try {
+                            $globalInventoryCatalog = $client->rpc('list_global_inventory_catalog', $token, ['site' => $site]);
+                        } catch (Throwable $ignored) {
+                            $globalInventoryCatalog = [];
+                        }
+                    }
                 }
                 if ($canOps && $page === 'orders') {
                     try {
@@ -747,6 +865,13 @@ final class AccessController
                         ]);
                     } catch (Throwable $ignored) {
                         $mediaLibrary = ['folders' => [], 'assets' => []];
+                    }
+                    if (in_array($role, ['owner', 'manager'], true)) {
+                        try {
+                            $mediaCleanupJobs = $client->rpc('list_media_cleanup_jobs', $token, ['site' => $site]);
+                        } catch (Throwable $ignored) {
+                            $mediaCleanupJobs = [];
+                        }
                     }
                 }
 
@@ -818,12 +943,35 @@ final class AccessController
         return true;
     }
 
+    private static function localTimestamp(string $value): string
+    {
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $value, new DateTimeZone('Asia/Ho_Chi_Minh'));
+        if (!$date || $date->format('Y-m-d\TH:i') !== $value) {
+            throw new InvalidArgumentException('Ngày giờ không hợp lệ.');
+        }
+        return $date->format(DATE_ATOM);
+    }
+
     private static function friendlyError(Throwable $error): string
     {
         if ($error instanceof InvalidArgumentException) {
             return $error->getMessage();
         }
         $msg = $error->getMessage();
+        foreach ([
+            'Shift overlap'=>'Nhân viên đã có ca trùng giờ.',
+            'Open attendance'=>'Có ca đã vào nhưng chưa chấm ra.',
+            'Outside shift'=>'Chỉ có thể vào ca trong thời gian được phân.',
+            'Period still open'=>'Kỳ lương chưa kết thúc.',
+            'Payroll overlap or frozen'=>'Kỳ lương bị trùng hoặc đã gửi duyệt.',
+            'Split period'=>'Hãy tách kỳ tại ngày thay đổi chính sách.',
+            'Return reason required'=>'Nhập lý do trả lại bảng lương.',
+            'Discrepancy reason required'=>'Nhập giải trình khi thực thu khác số hệ thống.',
+            'Closing overlap'=>'Khoảng thời gian đã giao với một ca được chốt.',
+            'Invalid closing interval'=>'Kiểm tra thời gian kết thúc ca và số tiền thực thu.',
+        ] as $code=>$hint) {
+            if (str_contains($msg,$code)) return $hint;
+        }
         if (str_contains($msg, 'insufficient_stock')) {
             return 'Không đủ số lượng tồn kho dùng được để xuất hoặc nạp máy.';
         }
@@ -844,6 +992,33 @@ final class AccessController
         }
         if (str_contains($msg, 'Printed copies cannot exceed')) {
             return 'Số bản in thành công không thể vượt số bản đã yêu cầu.';
+        }
+        if (str_contains($msg, 'use partial or failed')) {
+            return 'Không thể xác nhận Đã in xong khi số bản đạt ít hơn số bản yêu cầu (hãy chọn In thiếu hoặc Lỗi in).';
+        }
+        if (str_contains($msg, 'Partial print confirmation') || str_contains($msg, 'Failed print confirmation')) {
+            return 'Xác nhận In thiếu hoặc Lỗi in cần đúng số bản và mô tả lý do cụ thể.';
+        }
+        if (str_contains($msg, 'print_job_already_confirmed')) {
+            return 'Lệnh in này đã được xác nhận kết quả trước đó, không thể sửa đè hoặc trừ giấy lại.';
+        }
+        if (str_contains($msg, 'Valid stored final photo is required')) {
+            return 'Chỉ có thể tạo lệnh in lại cho lượt chụp đã thanh toán có ảnh thành phẩm hợp lệ trên Storage.';
+        }
+        if (str_contains($msg, 'idempotency_key_conflict')) {
+            return 'Mã idempotency_key đã được dùng cho một giao dịch kho khác nội dung tại cơ sở này.';
+        }
+        if (str_contains($msg, 'supply kind') || str_contains($msg, 'conversion ratio') || str_contains($msg, 'capacity limit') || str_contains($msg, 'at 100 percent')) {
+            return 'Vật tư nạp máy không khớp loại giấy/mực, sai tỷ lệ quy đổi hoặc vượt giới hạn chứa của máy.';
+        }
+        if (str_contains($msg, 'delete_storage_failed')) {
+            return 'Không thể xóa tệp trên Storage; tư liệu đã chuyển sang trạng thái Chờ xóa Storage để thử lại an toàn.';
+        }
+        if (str_contains($msg, 'upload_rollback_failed')) {
+            return 'Lưu DB thất bại và hoàn tác Storage gặp lỗi; hệ thống đã ghi nhận vào hàng đợi dọn dẹp.';
+        }
+        if (str_contains($msg, 'pending deletion')) {
+            return 'Tư liệu này đang ở trạng thái Chờ xóa Storage.';
         }
         return 'Yêu cầu chưa thành công. Kiểm tra lại dữ liệu nhập hoặc đăng nhập lại.';
     }

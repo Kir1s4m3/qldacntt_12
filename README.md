@@ -8,7 +8,17 @@
 - **Phase 2:** Supabase Auth, PHP Session, CSRF, RBAC 5 vai trò theo cơ sở, RLS và khóa tài khoản.
 - **Phase 3:** Danh mục dịch vụ & giá từ backend, snapshot đơn hàng, định danh Kiosk bằng token `HttpOnly`, thanh toán VNPay Sandbox (HMAC-SHA512, IPN, Return URL chỉ đọc) và cấp lượt chụp nguyên tử.
 - **Phase 4:** Chụp ảnh webcam thật trên Kiosk (`auth`), lưu tạm IndexedDB và đồng bộ phục hồi từng vị trí (`5/5` hoặc `1/1`) lên bucket private `customer-photos`, tạo link Gallery token hash + Signed URL ngắn hạn (hạn 7 ngày), màn hình Tra cứu ảnh khách & cấp lại QR có `audit_logs` trong Admin/Staff và script CLI dọn ảnh hết hạn.
-- **Phase 5 (hiện tại):** Quản lý cơ sở/phòng/thiết bị (`booth_devices`), quy trình sự cố UC04 (`booth_incidents`), kho vật tư & phụ kiện (`branch_inventories`, `stock_movements` bất biến, `accessory_units`), xác nhận in & trừ giấy một lần (`print_jobs`), kho tư liệu private `media-library` (`MediaAssetController`, `public/api/media/download.php`), khóa upload đồng thời Phase 4 (`x-upsert: false` + `pending_sha256`), giữ nguyên Phase 6–7 ở trạng thái chờ triển khai.
+- **Phase 5:** Quản lý cơ sở/phòng/thiết bị (`booth_devices`, `device_maintenance_logs`), kiểm tra sẵn sàng đồng nhất (`_evaluate_booth_readiness`), quy trình sự cố UC04 (`booth_incidents`), phân tách danh mục kho chung (`owner`) và tồn cơ sở (`branch_inventories`, `stock_movements` bất biến + ràng buộc dấu/idempotency theo cơ sở, `accessory_units`), xác nhận in `printed`/`partial`/`failed` & trừ giấy một lần (`print_jobs`), kho tư liệu private `media-library` với xóa 2 pha (`storage_cleanup_jobs`, `MediaAssetController`, `public/api/media/download.php`), khóa upload đồng thời Phase 4 (`x-upsert: false` + `pending_sha256`).
+- **Phase 6** bổ sung phân ca, hồ sơ nhân viên, vào/ra ca và xét duyệt lương/KPI.
+- **Phase 7** bổ sung báo cáo giao dịch đã thanh toán, đối chiếu thực thu và chốt ca theo cơ sở.
+
+### Nâng cấp cơ sở dữ liệu đã chạy Phase 5
+
+Trên project phát triển đã chạy đến migration 005, mở SQL Editor. Chạy toàn bộ [006_phase6_workforce.sql](database/migrations/006_phase6_workforce.sql) một lần, sau đó chạy [007_phase7_finance.sql](database/migrations/007_phase7_finance.sql) một lần. Mỗi migration chạy trong một transaction.
+
+Đăng nhập Admin/Staff ở chế độ auth. Trong **Ca làm & tiền lương**, quản lý phân ca và gán chính sách hiệu lực cho nhân viên. Nhân viên vào/ra ca bằng phiên cá nhân. Hệ thống tính giờ công theo ca có ngày bắt đầu trong kỳ, làm tròn đến 0,01 giờ. Mỗi kỳ nhận một khoản cố định, cộng giờ thực tế nhân đơn giá và tiền thưởng nếu đạt tiêu chí. Chọn kỳ đã kết thúc và nằm trong cùng một chính sách. Chủ cửa hàng duyệt hoặc trả lại để quản lý tính lại.
+
+Trong **Đối soát & chốt ca**, chọn cơ sở và khoảng giờ Việt Nam, xem tổng theo máy, đối chiếu các giao dịch rồi nhập thực thu. Khi có chênh lệch, nhập lý do trước khi xác nhận. Nhân viên trực ca chọn đúng mốc bắt đầu và kết thúc của ca đã được phân. Báo cáo tính toàn bộ giao dịch trong khoảng đã chọn, danh sách chi tiết hiển thị tối đa 100 giao dịch mới nhất.
 
 Xem chi tiết tại [docs/PLAN.md](docs/PLAN.md) và [docs/PROGRESS.md](docs/PROGRESS.md).
 
@@ -91,8 +101,8 @@ Xem chi tiết tại [docs/PLAN.md](docs/PLAN.md) và [docs/PROGRESS.md](docs/PR
 
 1. **Chạy Migration Phase 5 trên Supabase:**
    - Mở Supabase Dashboard → **SQL Editor → New query**.
-   - Dán và chạy toàn bộ tệp `database/migrations/004_phase5_operations.sql`.
-   - Tệp này bổ sung `booth_devices`, `booth_maintenance_logs`, `branch_inventories`, `accessory_units`, `media_folders`, `operational_audit_logs`, trigger bảo vệ `stock_movements` bất biến, cập nhật UC04 trên `booth_incidents`, trừ giấy in một lần trên `print_jobs`, kiểm tra sẵn sàng máy trên `kiosk_create_order()`, khóa `pending_sha256` chống ghi đè đồng thời Phase 4 và 27 RPC vận hành RBAC.
+   - Dán và chạy toàn bộ tệp `database/migrations/004_phase5_operations.sql` (nếu chưa chạy), sau đó chạy tiếp tệp `database/migrations/005_phase5_hardening.sql` *(chạy nối tiếp trên DB đã áp dụng `004`, không reset database)*.
+   - Hai migration này bổ sung `booth_devices`, `device_maintenance_logs`, `branch_inventories`, `accessory_units`, `media_folders`, `storage_cleanup_jobs`, `operational_audit_logs`, trigger bảo vệ `stock_movements` bất biến, cập nhật UC04 trên `booth_incidents`, kiểm soát dấu/idempotency kho, tách quyền danh mục dùng chung (`owner`) khỏi cấu hình cơ sở (`owner`/`manager`), xác nhận in `printed`/`partial`/`failed` trừ giấy một lần trên `print_jobs`, kiểm tra sẵn sàng đồng nhất `_evaluate_booth_readiness()`, khóa `pending_sha256` chống ghi đè đồng thời Phase 4 và các RPC vận hành RBAC.
 
 2. **Tạo & kiểm tra Bucket `media-library` trên Supabase Storage:**
    - Mở Supabase Dashboard → **Storage → New bucket**.

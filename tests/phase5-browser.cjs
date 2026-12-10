@@ -72,12 +72,13 @@ async function run() {
         await page.locator('button[value="upsert_booth"]').click();
         await page.locator('.equipment-card', { hasText: 'Máy chụp K03' }).waitFor();
 
-        // Inventory page: add item, receipt +5, over-withdrawal blocked, valid withdrawal
+        // Inventory page: Owner adds shared catalog item with supply_kind, Manager cannot see global catalog form
         await page.locator('a.nav-item', { hasText: 'Vật tư & phụ kiện' }).click();
         await page.locator('input[name="sku"]').fill('PK-BAND-01');
         await page.locator('input[name="name"][placeholder="Giấy in 10x15"]').fill('Băng đô tai thỏ');
-        await page.locator('form', { hasText: 'Thêm / Cập nhật mặt hàng' }).locator('select[name="item_type"]').selectOption('accessory');
-        await page.locator('input[name="opening_qty"]').fill('6');
+        const ownerCatForm = page.locator('form', { hasText: 'Thêm / Cập nhật danh mục (Owner)' });
+        await ownerCatForm.locator('select[name="item_type"]').selectOption('accessory');
+        await ownerCatForm.locator('input[name="opening_qty"]').fill('6');
         await page.locator('button[value="upsert_inventory_item"]').click();
         await page.getByRole('cell', { name: /Băng đô tai thỏ/ }).waitFor();
 

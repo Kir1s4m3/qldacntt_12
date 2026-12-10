@@ -98,13 +98,17 @@ final class Phase5StateStore
             'kiosk_tokens' => [
                 hash('sha256', str_repeat('a', 64)) => $boothK02,
             ],
-            'devices' => [],
+            'devices' => [
+                self::makeUuid(21) => ['id' => self::makeUuid(21), 'branch_id' => $branchA, 'booth_id' => $boothK02, 'booth_name' => 'Máy chụp K02', 'code' => 'CAM-K02', 'name' => 'Canon K02', 'device_type' => 'camera', 'serial_number' => 'SN-CAM-02', 'status' => 'ready', 'technical_note' => ''],
+                self::makeUuid(22) => ['id' => self::makeUuid(22), 'branch_id' => $branchA, 'booth_id' => $boothK02, 'booth_name' => 'Máy chụp K02', 'code' => 'PRN-K02', 'name' => 'Printer K02', 'device_type' => 'printer', 'serial_number' => 'SN-PRN-02', 'status' => 'ready', 'technical_note' => ''],
+            ],
             'incidents' => [],
             'maintenance_logs' => [],
             'inventory_items' => [
                 $itemPaper => [
                     'id' => $itemPaper, 'sku' => 'VT-PAPER-1015', 'name' => 'Giấy in 10x15',
-                    'item_type' => 'consumable', 'category_name' => 'Giấy', 'unit' => 'cuộn',
+                    'item_type' => 'consumable', 'supply_kind' => 'paper', 'booth_units_per_stock_unit' => 200,
+                    'category_name' => 'Giấy', 'unit' => 'cuộn',
                     'specification' => '200 tờ', 'tracking_method' => 'quantity', 'is_active' => true,
                 ],
             ],
@@ -124,6 +128,8 @@ final class Phase5StateStore
             'prints' => [],
             'media_folders' => [],
             'media_assets' => [],
+            'media_cleanup_jobs' => [],
+            'fail_next' => null,
             'staff_shifts' => [
                 ['branch_id' => $branchA, 'starts_at' => '2026-12-11T09:00:00Z'],
             ],
@@ -136,13 +142,15 @@ final class Phase5FixtureStorageClient extends SupabaseStorageClient
     private string $dir;
     private string $origin;
     private string $mockRoute;
+    private ?Phase5StateStore $store;
 
-    public function __construct(string $dir, string $origin, string $bucket, string $mockRoute)
+    public function __construct(string $dir, string $origin, string $bucket, string $mockRoute, ?Phase5StateStore $store = null)
     {
         parent::__construct('https://fixture.invalid', 'sb_secret_fixture_only', $bucket);
         $this->dir = $dir;
         $this->origin = rtrim($origin, '/');
         $this->mockRoute = $mockRoute;
+        $this->store = $store;
         if (!is_dir($this->dir)) {
             mkdir($this->dir, 0777, true);
         }
@@ -209,6 +217,19 @@ final class Phase5FixtureStorageClient extends SupabaseStorageClient
 
     public function deleteObjects(array $objectPaths): void
     {
+        if ($this->store !== null && $this->getBucket() === self::MEDIA_BUCKET) {
+            $fail = $this->store->transact(static function (array &$s): ?string {
+                $target = $s['fail_next'] ?? null;
+                if ($target === 'media_delete' || $target === 'media_rollback_delete') {
+                    $s['fail_next'] = null;
+                    return $target;
+                }
+                return null;
+            });
+            if ($fail !== null) {
+                throw new RuntimeException('Simulated Storage delete error: ' . $fail);
+            }
+        }
         foreach ($objectPaths as $item) {
             $clean = $this->getBucket() === self::MEDIA_BUCKET
                 ? self::validateMediaObjectPath((string) $item)
@@ -668,12 +689,15 @@ final class Phase5FixtureClient extends SupabaseClient
         }
 
         if ($fn === 'upsert_inventory_item') {
-            $this->requireRole($state, $email, $site, ['owner', 'manager']);
+            $this->requireRole($state, $email, $site, ['owner']);
             $itemId = Phase5StateStore::makeUuid(++$state['seq']);
             $invId = Phase5StateStore::makeUuid(++$state['seq']);
+            $supplyKind = $p['p_supply_kind'] ?? ($p['p_item_type'] === 'accessory' ? 'accessory' : 'paper');
+            $conv = $p['p_booth_units_per_stock_unit'] ?? null;
             $state['inventory_items'][$itemId] = [
                 'id' => $itemId, 'sku' => strtoupper($p['p_sku']), 'name' => $p['p_name'],
-                'item_type' => $p['p_item_type'], 'category_name' => $p['p_category'] ?? '',
+                'item_type' => $p['p_item_type'], 'supply_kind' => $supplyKind, 'booth_units_per_stock_unit' => $conv,
+                'category_name' => $p['p_category'] ?? '',
                 'unit' => $p['p_unit'], 'specification' => $p['p_spec'] ?? '', 'tracking_method' => $p['p_tracking_method'] ?? 'quantity', 'is_active' => true,
             ];
             $state['branch_inventories'][$invId] = [
@@ -683,22 +707,64 @@ final class Phase5FixtureClient extends SupabaseClient
             return ['ok' => true, 'item_id' => $itemId];
         }
 
+        if ($fn === 'list_global_inventory_catalog') {
+            $this->requireRole($state, $email, $site, ['owner', 'manager']);
+            return array_values($state['inventory_items']);
+        }
+
+        if ($fn === 'upsert_branch_inventory_config') {
+            $this->requireRole($state, $email, $site, ['owner', 'manager']);
+            $itemId = (string) $p['p_item_id'];
+            foreach ($state['branch_inventories'] as &$bi) {
+                if ($bi['branch_id'] === $site && $bi['item_id'] === $itemId) {
+                    $bi['minimum_quantity'] = (int) $p['p_minimum_qty'];
+                    return ['ok' => true, 'branch_inventory_id' => $bi['id'], 'minimum_quantity' => $bi['minimum_quantity'], 'created' => false];
+                }
+            }
+            $invId = Phase5StateStore::makeUuid(++$state['seq']);
+            $state['branch_inventories'][$invId] = ['id' => $invId, 'branch_id' => $site, 'item_id' => $itemId, 'quantity_on_hand' => (int) ($p['p_opening_qty'] ?? 0), 'damaged_quantity' => 0, 'minimum_quantity' => (int) $p['p_minimum_qty']];
+            return ['ok' => true, 'branch_inventory_id' => $invId, 'minimum_quantity' => (int) $p['p_minimum_qty'], 'created' => true];
+        }
+
         if ($fn === 'record_stock_movement') {
             $role = $this->requireRole($state, $email, $site, ['owner', 'manager', 'staff']);
-            if ($role === 'staff' && !in_array($p['p_reason'], ['usage', 'stocktake', 'damaged'], true)) {
+            if ($role === 'staff' && !in_array($p['p_reason'], ['usage', 'damaged'], true)) {
                 throw new RuntimeException('Access denied (HTTP 403).', 403);
+            }
+            $delta = (int) ($p['p_delta'] ?? 0);
+            $dmgDelta = (int) ($p['p_damaged_delta'] ?? 0);
+            if ($p['p_reason'] === 'receipt' && ($delta <= 0 || $dmgDelta !== 0)) {
+                throw new RuntimeException('Receipt must increase stock', 400);
+            }
+            if ($p['p_reason'] === 'usage' && ($delta >= 0 || $dmgDelta !== 0)) {
+                throw new RuntimeException('Usage must decrease stock', 400);
+            }
+            if ($p['p_reason'] === 'damaged' && ($dmgDelta <= 0 || $delta !== -$dmgDelta)) {
+                throw new RuntimeException('Damaged record must convert usable stock 1-for-1', 400);
+            }
+            $key = $p['p_idempotency_key'] ?? null;
+            $fp = $key ? ('move|' . $site . '|' . $p['p_item_id'] . '|' . $p['p_reason'] . '|' . $delta . '|' . $dmgDelta) : null;
+            if ($key !== null && $key !== '') {
+                foreach ($state['stock_movements'] as $ex) {
+                    if (($ex['branch_id'] ?? '') === $site && ($ex['idempotency_key'] ?? '') === $key) {
+                        if (($ex['request_fingerprint'] ?? '') !== $fp) {
+                            throw new RuntimeException('idempotency_key_conflict', 409);
+                        }
+                        return ['ok' => true, 'idempotent' => true, 'quantity_after' => $ex['quantity_after']];
+                    }
+                }
             }
             foreach ($state['branch_inventories'] as &$bi) {
                 if ($bi['branch_id'] === $site && $bi['item_id'] === $p['p_item_id']) {
-                    $newQty = $bi['quantity_on_hand'] + (int) $p['p_delta'];
-                    if ($newQty < 0) {
+                    $newQty = $bi['quantity_on_hand'] + $delta;
+                    if ($newQty < 0 || ($bi['damaged_quantity'] + $dmgDelta) < 0) {
                         throw new RuntimeException('insufficient_stock', 400);
                     }
                     $before = $bi['quantity_on_hand'];
                     $bi['quantity_on_hand'] = $newQty;
-                    $bi['damaged_quantity'] += (int) ($p['p_damaged_delta'] ?? 0);
-                    $state['stock_movements'][] = ['item_name' => $state['inventory_items'][$p['p_item_id']]['name'], 'reason' => $p['p_reason'], 'delta' => (int) $p['p_delta'], 'quantity_after' => $newQty, 'note' => $p['p_note'] ?? '', 'actor_email' => $email, 'recorded_at' => gmdate(DateTimeInterface::ATOM)];
-                    return ['ok' => true, 'quantity_before' => $before, 'quantity_after' => $newQty, 'is_low' => ($newQty <= $bi['minimum_quantity'])];
+                    $bi['damaged_quantity'] += $dmgDelta;
+                    $state['stock_movements'][] = ['branch_id' => $site, 'item_name' => $state['inventory_items'][$p['p_item_id']]['name'], 'reason' => $p['p_reason'], 'delta' => $delta, 'quantity_after' => $newQty, 'note' => $p['p_note'] ?? '', 'idempotency_key' => $key, 'request_fingerprint' => $fp, 'actor_email' => $email, 'recorded_at' => gmdate(DateTimeInterface::ATOM)];
+                    return ['ok' => true, 'idempotent' => false, 'quantity_before' => $before, 'quantity_after' => $newQty, 'is_low' => ($newQty <= $bi['minimum_quantity'])];
                 }
             }
             throw new RuntimeException('Item not found', 404);
@@ -706,19 +772,41 @@ final class Phase5FixtureClient extends SupabaseClient
 
         if ($fn === 'load_booth_supplies') {
             $this->requireRole($state, $email, $site, ['owner', 'manager', 'technician']);
+            $qty = (int) $p['p_quantity'];
+            $units = (int) $p['p_units_added'];
+            $item = $state['inventory_items'][$p['p_item_id']] ?? null;
+            if (!$item || ($item['supply_kind'] ?? 'other') !== $p['p_target_kind']) {
+                throw new RuntimeException('Item supply kind does not match target booth supply', 400);
+            }
+            if (!empty($item['booth_units_per_stock_unit']) && $units !== $qty * (int) $item['booth_units_per_stock_unit']) {
+                throw new RuntimeException('Invalid supply conversion ratio', 400);
+            }
+            $key = $p['p_idempotency_key'] ?? null;
+            $fp = $key ? ('load|' . $site . '|' . $p['p_booth_id'] . '|' . $p['p_item_id'] . '|' . $qty . '|' . $p['p_target_kind'] . '|' . $units) : null;
+            if ($key !== null && $key !== '') {
+                foreach ($state['stock_movements'] as $ex) {
+                    if (($ex['branch_id'] ?? '') === $site && ($ex['idempotency_key'] ?? '') === $key) {
+                        if (($ex['request_fingerprint'] ?? '') !== $fp) {
+                            throw new RuntimeException('idempotency_key_conflict', 409);
+                        }
+                        return ['ok' => true, 'idempotent' => true, 'warehouse_quantity_after' => $ex['quantity_after']];
+                    }
+                }
+            }
             foreach ($state['branch_inventories'] as &$bi) {
                 if ($bi['branch_id'] === $site && $bi['item_id'] === $p['p_item_id']) {
-                    if ($bi['quantity_on_hand'] < (int) $p['p_quantity']) {
+                    if ($bi['quantity_on_hand'] < $qty) {
                         throw new RuntimeException('insufficient_stock', 400);
                     }
-                    $bi['quantity_on_hand'] -= (int) $p['p_quantity'];
+                    $bi['quantity_on_hand'] -= $qty;
                     $bid = (string) $p['p_booth_id'];
                     if ($p['p_target_kind'] === 'paper') {
-                        $state['booths'][$bid]['paper_remaining'] += (int) $p['p_units_added'];
+                        $state['booths'][$bid]['paper_remaining'] += $units;
                     } else {
-                        $state['booths'][$bid]['ink_remaining_percent'] = min(100, $state['booths'][$bid]['ink_remaining_percent'] + (int) $p['p_units_added']);
+                        $state['booths'][$bid]['ink_remaining_percent'] = min(100, $state['booths'][$bid]['ink_remaining_percent'] + $units);
                     }
-                    return ['ok' => true, 'warehouse_quantity_after' => $bi['quantity_on_hand']];
+                    $state['stock_movements'][] = ['branch_id' => $site, 'item_name' => $item['name'], 'reason' => 'booth_load', 'delta' => -$qty, 'quantity_after' => $bi['quantity_on_hand'], 'note' => $p['p_note'] ?? '', 'idempotency_key' => $key, 'request_fingerprint' => $fp, 'actor_email' => $email, 'recorded_at' => gmdate(DateTimeInterface::ATOM)];
+                    return ['ok' => true, 'idempotent' => false, 'warehouse_quantity_after' => $bi['quantity_on_hand']];
                 }
             }
             throw new RuntimeException('Item not found', 404);
@@ -744,8 +832,24 @@ final class Phase5FixtureClient extends SupabaseClient
             return ['ok' => true, 'folder_id' => $id];
         }
 
+        if ($fn === 'prepare_media_asset_upload') {
+            $this->requireRole($state, $email, $site, ['owner', 'manager', 'media']);
+            if (trim((string) ($p['p_name'] ?? '')) === '') {
+                throw new RuntimeException('Invalid media asset payload', 400);
+            }
+            return ['ok' => true, 'object_path' => $p['p_object_path']];
+        }
+
         if ($fn === 'create_media_asset') {
             $this->requireRole($state, $email, $site, ['owner', 'manager', 'media']);
+            if (($state['fail_next'] ?? null) === 'create_media_asset') {
+                $state['fail_next'] = null;
+                throw new RuntimeException('Simulated PostgreSQL insert failure', 500);
+            }
+            if (($state['fail_next'] ?? null) === 'create_media_asset_and_rollback') {
+                $state['fail_next'] = 'media_rollback_delete';
+                throw new RuntimeException('Simulated PostgreSQL insert failure with rollback failure', 500);
+            }
             $id = Phase5StateStore::makeUuid(++$state['seq']);
             $fid = $p['p_folder_id'] ?? null;
             $state['media_assets'][$id] = [
@@ -765,6 +869,46 @@ final class Phase5FixtureClient extends SupabaseClient
             $state['media_assets'][$aid]['name'] = $p['p_name'];
             $state['media_assets'][$aid]['status'] = $p['p_status'];
             return ['ok' => true];
+        }
+
+        if ($fn === 'begin_delete_media_asset') {
+            $this->requireRole($state, $email, $site, ['owner', 'manager']);
+            $aid = (string) $p['p_asset_id'];
+            if (!isset($state['media_assets'][$aid]) || $state['media_assets'][$aid]['branch_id'] !== $site) {
+                throw new RuntimeException('Media asset not found', 404);
+            }
+            $state['media_assets'][$aid]['status'] = 'deleting';
+            return ['ok' => true, 'asset_id' => $aid, 'bucket' => 'media-library', 'object_path' => $state['media_assets'][$aid]['object_path']];
+        }
+
+        if ($fn === 'finalize_delete_media_asset') {
+            $this->requireRole($state, $email, $site, ['owner', 'manager']);
+            $aid = (string) $p['p_asset_id'];
+            $obj = $state['media_assets'][$aid]['object_path'] ?? '';
+            unset($state['media_assets'][$aid]);
+            foreach ($state['media_cleanup_jobs'] as &$cj) {
+                if ($cj['object_path'] === $obj) {
+                    $cj['status'] = 'resolved';
+                }
+            }
+            return ['ok' => true, 'asset_id' => $aid, 'object_path' => $obj];
+        }
+
+        if ($fn === 'record_media_cleanup_failure') {
+            $this->requireRole($state, $email, $site, ['owner', 'manager', 'media']);
+            $jid = Phase5StateStore::makeUuid(++$state['seq']);
+            $state['media_cleanup_jobs'][] = [
+                'id' => $jid, 'branch_id' => $site, 'asset_id' => $p['p_asset_id'] ?? null,
+                'object_path' => $p['p_object_path'], 'reason' => $p['p_reason'],
+                'last_error' => $p['p_error'] ?? '', 'status' => 'pending', 'retry_count' => 1,
+                'updated_at' => gmdate(DateTimeInterface::ATOM),
+            ];
+            return ['ok' => true, 'cleanup_job_id' => $jid, 'status' => 'pending'];
+        }
+
+        if ($fn === 'list_media_cleanup_jobs') {
+            $this->requireRole($state, $email, $site, ['owner', 'manager']);
+            return array_values(array_filter($state['media_cleanup_jobs'], static fn($j) => $j['branch_id'] === $site && $j['status'] === 'pending'));
         }
 
         if ($fn === 'delete_media_asset') {
@@ -803,8 +947,8 @@ $photoDir = (string) getenv('PHASE5_PHOTO_DIR');
 $mediaDir = (string) getenv('PHASE5_MEDIA_DIR');
 $client = new Phase5FixtureClient($store);
 $service = new Phase5FixtureServiceClient($store);
-$photoStorage = new Phase5FixtureStorageClient($photoDir, $origin, SupabaseStorageClient::BUCKET, '/__mock/photo-object');
-$mediaStorage = new Phase5FixtureStorageClient($mediaDir, $origin, SupabaseStorageClient::MEDIA_BUCKET, '/__mock/media-object');
+$photoStorage = new Phase5FixtureStorageClient($photoDir, $origin, SupabaseStorageClient::BUCKET, '/__mock/photo-object', $store);
+$mediaStorage = new Phase5FixtureStorageClient($mediaDir, $origin, SupabaseStorageClient::MEDIA_BUCKET, '/__mock/media-object', $store);
 $settings = ['PHOTORAIN_MODE' => 'auth', 'APP_URL' => $origin, 'VNPAY_TMN_CODE' => 'PHOTORAIN', 'VNPAY_HASH_SECRET' => 'TESTVNPAYSECRETKEY1234567890', 'VNPAY_PAY_URL' => 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html', 'VNPAY_RETURN_URL' => $origin . '/payment-return.php', 'VNPAY_EXPIRE_MINUTES' => '15'];
 $vnpay = VnpayService::fromSettings($settings);
 
@@ -848,6 +992,15 @@ if ($path === '/__test/lock-user') {
         if (isset($s['users'][$em])) {
             $s['users'][$em]['locked'] = $locked;
         }
+    });
+    echo 'ok';
+    exit;
+}
+
+if ($path === '/__test/fail-next') {
+    $target = trim((string) ($_GET['target'] ?? ''));
+    $store->transact(static function (array &$s) use ($target): void {
+        $s['fail_next'] = $target !== '' ? $target : null;
     });
     echo 'ok';
     exit;

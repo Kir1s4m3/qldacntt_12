@@ -68,7 +68,8 @@ if ($canOps) {
 if ($isOwner) {
     $navItems['accounts'] = ['Tài khoản & phân quyền', 'shield'];
 }
-$navItems['operations'] = ['Ca làm (Phase 6–7)', 'clock'];
+$navItems['operations'] = ['Ca làm & tiền lương', 'clock'];
+if ($canOps) $navItems['finance'] = ['Đối soát & chốt ca', 'chart'];
 
 if (!isset($navItems[$page])) {
     $page = 'overview';
@@ -128,6 +129,7 @@ $statusLabels = [
     'resolved' => ['success', 'Đã xử lý'],
     'queued' => ['warning', 'Chờ xác nhận in'],
     'printed' => ['success', 'Đã in'],
+    'partial' => ['warning', 'In thiếu'],
     'pending_payment' => ['warning', 'Chờ thanh toán'],
     'paid' => ['success', 'Đã thanh toán'],
     'expired' => ['neutral', 'Hết hạn'],
@@ -221,7 +223,7 @@ $formatCollectionStatus = static function (array $col): array {
 
     <main class="admin-main">
         <div class="demo-banner">
-            <span><strong>Kết nối Supabase thực tế</strong> · Nghiệp vụ Phase 1–5 (Auth, VNPay, Storage/Gallery, Vận hành &amp; Kho) dùng RBAC &amp; RLS. Ca làm/Lương/Chốt ca thuộc Phase 6–7 được đánh dấu riêng.</span>
+            <span><strong>Cơ sở đang chọn</strong> · <?= e($currentBranch['name']) ?></span>
         </div>
 
         <?php if ($message): ?>
@@ -300,7 +302,7 @@ $formatCollectionStatus = static function (array $col): array {
                     <li><strong>Phase 3 (Danh mục, Kiosk, VNPay Sandbox &amp; cấp lượt):</strong> Đã kết nối backend &amp; kiểm tra điều kiện máy/vật tư.</li>
                     <li><strong>Phase 4 (Storage private, IndexedDB &amp; Gallery QR):</strong> Đã tích hợp <code>customer-photos</code> &amp; khóa chống ghi đè đồng thời.</li>
                     <li><strong>Phase 5 (Cơ sở/Phòng/Thiết bị, UC04, Kho vật tư/Phụ kiện, In ấn &amp; Media Library):</strong> Đã kết nối PostgreSQL RPC &amp; bucket private <code>media-library</code>.</li>
-                    <li><strong>Phase 6–7 (Phân ca, Chấm công, KPI/Lương &amp; Chốt ca doanh thu):</strong> Chưa triển khai đầy đủ; chỉ đọc xem trước ở mục <em>Ca làm (Phase 6–7)</em>.</li>
+                    <li>Phân ca, chấm công và duyệt lương tại mục Ca làm &amp; tiền lương.</li>
                 </ul>
             </div>
         <?php endif ?>
@@ -423,20 +425,27 @@ $formatCollectionStatus = static function (array $col): array {
                                 <button class="button button-outline button-small" name="action" value="record_booth_inspection">Lưu kiểm tra</button>
                             </form>
 
-                            <?php if ($invItems): ?>
+                            <?php if ($invItems):
+                                $consumables = array_values(array_filter($invItems, static fn($x) => ($x['item_type'] ?? '') === 'consumable' && in_array($x['supply_kind'] ?? 'other', ['paper', 'ink'], true)));
+                                if ($consumables):
+                                    $loadIdempKey = bin2hex(random_bytes(16));
+                            ?>
                                 <form method="post" style="display:grid;gap:6px;margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid var(--line);">
                                     <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                                     <input type="hidden" name="branch" value="<?= e($site) ?>">
                                     <input type="hidden" name="page" value="equipment">
                                     <input type="hidden" name="booth_id" value="<?= e((string) $b['booth_id']) ?>">
+                                    <input type="hidden" name="idempotency_key" value="<?= e($loadIdempKey) ?>">
                                     <strong style="font-size:0.85rem;">Nạp giấy / mực từ kho vào máy</strong>
                                     <select name="item_id">
-                                        <?php foreach ($invItems as $it): if (($it['item_type'] ?? '') !== 'consumable') continue; ?>
-                                            <option value="<?= e((string) $it['item_id']) ?>"><?= e((string) $it['name']) ?> (tồn: <?= (int) $it['quantity_on_hand'] ?> <?= e((string) $it['unit']) ?>)</option>
+                                        <?php foreach ($consumables as $it): ?>
+                                            <option value="<?= e((string) $it['item_id']) ?>">
+                                                <?= e((string) $it['name']) ?> [<?= e((string) ($it['supply_kind'] ?? 'other')) ?>] (tồn: <?= (int) $it['quantity_on_hand'] ?> <?= e((string) $it['unit']) ?><?= !empty($it['booth_units_per_stock_unit']) ? ' · 1=' . (int) $it['booth_units_per_stock_unit'] : '' ?>)
+                                            </option>
                                         <?php endforeach ?>
                                     </select>
                                     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
-                                        <input type="number" min="1" name="warehouse_qty" value="1" title="SL xuất kho">
+                                        <input type="number" min="1" max="100" name="warehouse_qty" value="1" title="SL xuất kho">
                                         <select name="target_kind">
                                             <option value="paper">+ Giấy (tờ)</option>
                                             <option value="ink">+ Mực (%)</option>
@@ -445,7 +454,7 @@ $formatCollectionStatus = static function (array $col): array {
                                     </div>
                                     <button class="button button-outline button-small" name="action" value="load_booth_supplies">Xuất kho &amp; nạp vào máy</button>
                                 </form>
-                            <?php endif ?>
+                            <?php endif; endif ?>
                         <?php endif ?>
 
                         <?php if ($canManageBooths): ?>
@@ -775,28 +784,37 @@ $formatCollectionStatus = static function (array $col): array {
                                             <span class="badge success">Đủ dùng</span>
                                         <?php endif ?>
                                     </td>
-                                    <?php if ($canOps): ?>
+                                    <?php if ($canOps):
+                                        $moveIdempKey = bin2hex(random_bytes(16));
+                                    ?>
                                         <td>
                                             <form method="post" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
                                                 <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                                                 <input type="hidden" name="branch" value="<?= e($site) ?>">
                                                 <input type="hidden" name="page" value="inventory">
                                                 <input type="hidden" name="item_id" value="<?= e((string) $it['item_id']) ?>">
+                                                <input type="hidden" name="idempotency_key" value="<?= e($moveIdempKey) ?>">
                                                 <select name="reason">
                                                     <?php if (in_array($role, ['owner', 'manager'], true)): ?>
                                                         <option value="receipt">Nhập kho (+)</option>
                                                     <?php endif ?>
                                                     <option value="usage">Xuất kho (-)</option>
-                                                    <option value="stocktake">Kiểm kê</option>
-                                                    <option value="damaged">Báo hỏng</option>
+                                                    <?php if (in_array($role, ['owner', 'manager'], true)): ?>
+                                                        <option value="stocktake">Kiểm kê</option>
+                                                    <?php endif ?>
+                                                    <option value="damaged">Báo hỏng (-)</option>
                                                     <?php if (in_array($role, ['owner', 'manager'], true)): ?>
                                                         <option value="adjustment">Điều chỉnh chênh lệch</option>
                                                     <?php endif ?>
                                                 </select>
-                                                <select name="direction">
-                                                    <option value="out">Giảm (-)</option>
-                                                    <option value="in">Tăng (+)</option>
-                                                </select>
+                                                <?php if (in_array($role, ['owner', 'manager'], true)): ?>
+                                                    <select name="direction">
+                                                        <option value="out">Giảm (-)</option>
+                                                        <option value="in">Tăng (+)</option>
+                                                    </select>
+                                                <?php else: ?>
+                                                    <input type="hidden" name="direction" value="out">
+                                                <?php endif ?>
                                                 <input type="number" min="1" name="quantity" value="1" style="width:70px;">
                                                 <input name="note" placeholder="Lý do / ghi chú..." style="width:140px;">
                                                 <button class="button button-outline button-small" name="action" value="record_stock_movement">Ghi nhận</button>
@@ -808,12 +826,12 @@ $formatCollectionStatus = static function (array $col): array {
                         </tbody>
                     </table>
                 </div>
-                <?php if ($canManageBooths): ?>
+                <?php if ($isOwner): ?>
                     <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;align-items:end;padding:1rem 1.25rem;border-top:1px solid var(--line);">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="inventory">
-                        <label class="field">SKU <input required name="sku" placeholder="VT-PAPER"></label>
+                        <label class="field">SKU (Owner) <input required name="sku" placeholder="VT-PAPER"></label>
                         <label class="field">Tên mặt hàng <input required name="name" placeholder="Giấy in 10x15"></label>
                         <label class="field">Loại
                             <select name="item_type">
@@ -821,10 +839,37 @@ $formatCollectionStatus = static function (array $col): array {
                                 <option value="accessory">Phụ kiện</option>
                             </select>
                         </label>
+                        <label class="field">Nhóm nạp máy
+                            <select name="supply_kind">
+                                <option value="">Tự nhận diện</option>
+                                <option value="paper">Giấy in (paper)</option>
+                                <option value="ink">Mực in (ink)</option>
+                                <option value="accessory">Phụ kiện</option>
+                                <option value="other">Khác</option>
+                            </select>
+                        </label>
                         <label class="field">Đơn vị <input required name="unit" value="tờ"></label>
+                        <label class="field">Quy đổi / đơn vị <input type="number" min="1" max="1000" name="booth_units_per_stock_unit" placeholder="VD: 200"></label>
                         <label class="field">Định mức thấp <input type="number" min="0" name="minimum_quantity" value="50"></label>
                         <label class="field">Tồn đầu kỳ <input type="number" min="0" name="opening_qty" value="0"></label>
-                        <button class="button button-primary" name="action" value="upsert_inventory_item">Thêm / Cập nhật mặt hàng</button>
+                        <button class="button button-primary" name="action" value="upsert_inventory_item">Thêm / Cập nhật danh mục (Owner)</button>
+                    </form>
+                <?php endif ?>
+                <?php if ($canManageBooths && !empty($globalInventoryCatalog)): ?>
+                    <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;align-items:end;padding:1rem 1.25rem;border-top:1px solid var(--line);">
+                        <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+                        <input type="hidden" name="branch" value="<?= e($site) ?>">
+                        <input type="hidden" name="page" value="inventory">
+                        <label class="field">Mặt hàng dùng chung
+                            <select name="item_id" required>
+                                <?php foreach ($globalInventoryCatalog as $gc): ?>
+                                    <option value="<?= e((string) $gc['id']) ?>"><?= e((string) $gc['sku']) ?> · <?= e((string) $gc['name']) ?></option>
+                                <?php endforeach ?>
+                            </select>
+                        </label>
+                        <label class="field">Định mức tại cơ sở <input type="number" min="0" name="minimum_quantity" value="5"></label>
+                        <label class="field">Tồn đầu kỳ (nếu mới) <input type="number" min="0" name="opening_qty" value="0"></label>
+                        <button class="button button-outline" name="action" value="upsert_branch_inventory_config">Gắn vào cơ sở / Lưu định mức</button>
                     </form>
                 <?php endif ?>
             </div>
@@ -990,6 +1035,7 @@ $formatCollectionStatus = static function (array $col): array {
                         <select name="mstatus">
                             <option value="active" <?= ($_GET['mstatus'] ?? 'active') === 'active' ? 'selected' : '' ?>>Đang dùng</option>
                             <option value="archived" <?= ($_GET['mstatus'] ?? '') === 'archived' ? 'selected' : '' ?>>Đã lưu trữ</option>
+                            <option value="deleting" <?= ($_GET['mstatus'] ?? '') === 'deleting' ? 'selected' : '' ?>>Chờ xóa Storage</option>
                             <option value="all" <?= ($_GET['mstatus'] ?? '') === 'all' ? 'selected' : '' ?>>Tất cả</option>
                         </select>
                     </label>
@@ -997,6 +1043,29 @@ $formatCollectionStatus = static function (array $col): array {
                     <button class="button button-primary" type="submit">Tìm tư liệu</button>
                 </form>
             </div>
+
+            <?php if ($canManageBooths && !empty($mediaCleanupJobs)): ?>
+                <div class="panel" style="padding:1rem 1.25rem;border-color:var(--danger);">
+                    <strong>Tác vụ dọn dẹp Storage đang chờ xử lý (<?= count($mediaCleanupJobs) ?>)</strong>
+                    <ul style="margin:0.5rem 0 0;padding-left:1.2rem;font-size:0.85rem;">
+                        <?php foreach ($mediaCleanupJobs as $cj): ?>
+                            <li>
+                                <code><?= e((string) $cj['object_path']) ?></code> · <?= e((string) $cj['reason']) ?> (thử: <?= (int) $cj['retry_count'] ?>)
+                                <?php if (!empty($cj['last_error'])): ?> — <?= e((string) $cj['last_error']) ?><?php endif ?>
+                                <?php if (!empty($cj['asset_id'])): ?>
+                                    <form method="post" style="display:inline-block;margin-left:8px;">
+                                        <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+                                        <input type="hidden" name="branch" value="<?= e($site) ?>">
+                                        <input type="hidden" name="page" value="media">
+                                        <input type="hidden" name="asset_id" value="<?= e((string) $cj['asset_id']) ?>">
+                                        <button class="button button-outline button-small" name="action" value="delete_media_asset">Thử xóa lại</button>
+                                    </form>
+                                <?php endif ?>
+                            </li>
+                        <?php endforeach ?>
+                    </ul>
+                </div>
+            <?php endif ?>
 
             <div class="panel">
                 <div class="panel-heading"><h2>Danh sách tư liệu (<?= count($mAssets) ?>)</h2></div>
@@ -1256,6 +1325,7 @@ $formatCollectionStatus = static function (array $col): array {
                                                 <input type="hidden" name="print_job_id" value="<?= e((string) $pj['id']) ?>">
                                                 <select name="status">
                                                     <option value="printed">Đã in xong</option>
+                                                    <option value="partial">In thiếu (một phần)</option>
                                                     <option value="failed">Lỗi in</option>
                                                 </select>
                                                 <input type="number" min="0" max="<?= (int) $pj['requested_copies'] ?>" name="printed_copies" value="<?= (int) $pj['requested_copies'] ?>" style="width:60px;" title="Số bản đạt">
@@ -1501,12 +1571,12 @@ $formatCollectionStatus = static function (array $col): array {
             </div>
         <?php endif ?>
 
-        <?php if ($page === 'operations' || $page === 'overview'): ?>
+        <?php if ($membership && in_array($page, ['operations','finance'], true)) require __DIR__ . '/partials/work-finance.php'; ?>
+        <?php if ($page === 'overview'): ?>
             <?php foreach ($sections as $heading => $items): ?>
                 <section class="panel" style="padding:1.25rem 1.5rem;">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
                         <h2 style="margin:0;"><?= e($heading) ?></h2>
-                        <span class="badge neutral">Đọc trực tiếp Supabase · Chấm công, KPI, Lương &amp; Chốt ca thuộc Phase 6–7</span>
                     </div>
                     <?php if ($items): ?>
                         <ul style="margin:0.75rem 0 0;padding-left:1.2rem;">

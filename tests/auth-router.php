@@ -29,6 +29,12 @@ final class FixtureClient extends SupabaseClient
         if ($path === '/auth/v1/logout?scope=local') {
             return [];
         }
+        if ($path === '/rest/v1/rpc/workforce_summary') {
+            return ['employees'=>[], 'shifts'=>[], 'payroll'=>[]];
+        }
+        if ($path === '/rest/v1/rpc/finance_report') {
+            return ['total'=>1500,'count'=>1,'anomalies'=>0];
+        }
         if (str_starts_with($path, '/rest/v1/staff_shifts?')) {
             return [['starts_at'=>'2026-12-11T09:00:00Z']];
         }

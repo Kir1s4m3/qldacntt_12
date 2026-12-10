@@ -75,10 +75,22 @@ final class MediaAssetController
                 return;
             }
 
+            if (($asset['status'] ?? '') === 'deleting') {
+                self::fail(409, 'asset_deleting', 'Tư liệu này đang được xử lý xóa khỏi hệ thống.');
+                return;
+            }
+
             $storage ??= SupabaseStorageClient::forMediaLibrary($settings);
             $objectPath = (string) ($asset['object_path'] ?? '');
-            if ($storage->verifyObject($objectPath) === null) {
-                self::fail(404, 'object_missing', 'Tệp tư liệu chưa tồn tại trên Storage.');
+            $integrity = $storage->verifyObjectIntegrity(
+                $objectPath,
+                isset($asset['mime_type']) ? (string) $asset['mime_type'] : null,
+                isset($asset['byte_size']) ? (int) $asset['byte_size'] : null,
+                isset($asset['sha256']) ? (string) $asset['sha256'] : null,
+                true
+            );
+            if (empty($integrity['ok'])) {
+                self::fail(404, 'object_missing', 'Tệp tư liệu chưa tồn tại hoặc không khớp trên Storage.');
                 return;
             }
 

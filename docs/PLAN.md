@@ -13,6 +13,12 @@
 | **Phase 7** | Quản lý tài chính | Đối chiếu doanh thu thực tế theo giao dịch đã thanh toán, chốt ca (`shift_closures`), chống chốt trùng và báo cáo tổng hợp. |
 | **Phase 8** | Hoàn thiện | Tích hợp đầu cuối, kiểm thử bảo mật và tải thực tế, rà soát UI/UX, cập nhật hoàn chỉnh tài liệu PTTKHT/QLDA cuối kỳ và bàn giao. |
 
+### Triển khai Phase 6 và 7
+
+Migration 006 bổ sung hồ sơ, lịch sử phân công từ thời điểm nâng cấp, phân ca, chấm công, chính sách lương/KPI theo nhân viên và xét duyệt lương. Quản lý gửi duyệt, chủ cửa hàng duyệt hoặc trả lại kèm lý do. Nhân viên xem lương cá nhân đã duyệt. Kiểm tra trùng ca theo nhân viên trên mọi cơ sở.
+
+Migration 007 tổng hợp các lần thanh toán thành công theo thời điểm trả tiền trong khoảng từ đầu ca đến trước cuối ca. Khi chốt, lưu từng giao dịch, số thực thu, người xác nhận và giải trình chênh lệch. Khoản thu ghi nhận muộn được hiển thị khi xem lại báo cáo. Nhân viên trực ca chỉ chốt đúng ca của mình. Chủ và quản lý chốt trong cơ sở được phân công.
+
 ## Nguyên tắc kiến trúc và bảo mật xuyên suốt
 
 - Giữ nguyên stack PHP thuần (MVC), HTML/CSS/JS ES Modules, Supabase PostgreSQL/Auth/Storage, VNPay Sandbox và XAMPP.
@@ -101,7 +107,7 @@
 
 ---
 
-## Giai đoạn 5 · Kế hoạch triển khai Vận hành, Kho & Tư liệu Media (`004_phase5_operations.sql`)
+## Giai đoạn 5 · Kế hoạch triển khai Vận hành, Kho & Tư liệu Media (`004_phase5_operations.sql` & `005_phase5_hardening.sql`)
 
 ### 1. Mục tiêu và nguyên tắc kế thừa
 
@@ -111,21 +117,21 @@
 
 ### 2. Kiến trúc triển khai Phase 5
 
-1. **Cơ sở, phòng & thiết bị (`branches`, `booths`, `booth_devices`, `booth_maintenance_logs`):**
-   - Owner quản lý thêm/cập nhật cơ sở (`branches`); Owner/Manager quản lý phòng chụp/máy (`booths`), thiết bị gắn phòng (`booth_devices`: `camera`, `printer`, `light`, `kiosk_pc`, `other`, trạng thái `ready`/`maintenance`/`faulty`/`offline`, đánh dấu thiết bị trọng yếu `is_critical`), giấy/mực nạp trên máy (`paper_remaining`, `ink_remaining`, `min_paper_required`, `min_ink_required`) và lịch sử kiểm tra/bảo trì.
-   - `kiosk_create_order()` kiểm tra đồng thời `branches.status = 'active'`, `booths.operational_status = 'ready'`, vật tư trên máy đạt ngưỡng tối thiểu và không có thiết bị trọng yếu đang lỗi/bảo trì; máy không đủ điều kiện bị từ chối nhận đơn mới (`409`), trong khi đơn hàng/lượt chụp/ảnh đã lưu của khách đang phục vụ được giữ nguyên.
+1. **Cơ sở, phòng & thiết bị (`branches`, `booths`, `booth_devices`, `device_maintenance_logs`):**
+   - Owner quản lý thêm/cập nhật cơ sở (`branches`); Owner/Manager quản lý phòng chụp/máy (`booths`, máy mới khởi tạo ở `maintenance`), thiết bị gắn phòng (`booth_devices`: `camera`, `printer`, `lighting`, `screen`, `other`, trạng thái `ready`/`maintenance`/`faulty`/`retired`), giấy/mực nạp trên máy (`paper_remaining`, `ink_remaining_percent`, `min_paper_required`, `min_ink_required`) và lịch sử `device_maintenance_logs`.
+   - `_evaluate_booth_readiness()` kiểm tra đồng nhất `branches.operating_status = 'active'`, `booths.operational_status = 'ready'`, không có sự cố `high`/`critical` đang mở, có đủ ít nhất một `camera` và một `printer` ở trạng thái `ready` (không thiếu hoặc `retired`) và đủ giấy/mực tối thiểu tại các RPC tạo đơn (`kiosk_create_order`), thanh toán lại đơn chưa trả (`kiosk_retry_payment`), IPN (`process_vnpay_ipn`, luôn bảo toàn đơn/lượt đã trả và gắn cờ đối soát nếu máy gặp sự cố giữa chừng) cũng như chuyển máy về `ready`.
 2. **Quy trình sự cố UC04 (`booth_incidents`):**
-   - Khớp quy trình `open` (nhân viên báo) → `in_progress` (kỹ thuật viên/quản lý tiếp nhận) → `resolved` (đóng kèm ghi chú kết quả xử lý `resolution_note` và kiểm tra điều kiện sẵn sàng của máy).
-   - Chặn tạo phiếu trùng trên cùng máy/thiết bị khi đang có phiếu `open`/`in_progress`; phân tách rõ `reported_by`, `claimed_by`, `resolved_by`; hỗ trợ gắn `affected_order_id` nếu ảnh hưởng giao dịch; chỉ phục hồi máy về `ready` khi đáp ứng điều kiện vận hành.
+   - Khớp quy trình `open` (nhân viên báo) → `in_progress`/`escalated` (kỹ thuật viên/quản lý tiếp nhận) → `resolved` (đóng kèm ghi chú kết quả xử lý `resolution_note` và kiểm tra `_evaluate_booth_readiness()`, không tự mở lại thiết bị `retired`).
+   - Chặn tạo phiếu trùng trên cùng máy/thiết bị khi đang có phiếu `open`/`in_progress`/`escalated`; phân tách rõ `opened_by`, `assigned_to`, `resolved_by`; hỗ trợ gắn `order_id` nếu ảnh hưởng giao dịch.
 3. **Kho vật tư & phụ kiện (`inventory_items`, `branch_inventories`, `stock_movements`, `accessory_units`):**
-   - Tách tồn kho cơ sở (`branch_inventories` với `min_threshold`, `damaged_quantity`, trạng thái) khỏi lượng giấy/mực đang nạp trong từng máy (`booths`).
-   - Toàn bộ thao tác `stock_in`, `stock_out`, `stock_adjust`, `stock_damaged` và nạp vật tư vào máy (`load_booth_supplies`) thực hiện nguyên tử bằng row lock `SELECT ... FOR UPDATE` trong PostgreSQL RPC, chặn xuất vượt tồn; `stock_movements` được bảo vệ bởi trigger chống `UPDATE`/`DELETE`.
-   - Phụ kiện định danh theo đơn vị (`accessory_units`: `available`, `in_use`, `damaged`, `retired`) và lịch sử `operational_audit_logs`.
+   - Phân biệt danh mục dùng chung toàn hệ thống (`upsert_inventory_item` chỉ dành cho `owner`, gồm `supply_kind` và `booth_units_per_stock_unit`) với cấu hình tồn/định mức tại từng cơ sở (`upsert_branch_inventory_config` cho `owner`/`manager`) và lượng giấy/mực đang nạp trong từng máy (`booths`).
+   - Kiểm soát chặt dấu biến động (`receipt > 0`, `usage < 0`, `damaged` trừ tồn sử dụng tương ứng `delta = -damaged_delta`), chỉ cho `staff` ghi nhận `usage`/`damaged` (cấm `stocktake`/`receipt`/`adjustment`), khóa dòng `FOR UPDATE`, bảo vệ `stock_movements` bất biến và gắn `idempotency_key` theo `(branch_id, idempotency_key)` + `pg_advisory_xact_lock` + `request_fingerprint`.
+   - `load_booth_supplies()` đối chiếu đúng `supply_kind` (`paper`/`ink`), tỷ lệ quy đổi hợp lý và idempotency key chống nạp trùng khi retry.
 4. **Liên kết vật tư in (`print_jobs`):**
-   - Thanh toán thành công không tự động trừ giấy hay xác nhận in xong. Khi nhân viên có quyền xác nhận kết quả thực tế (`printed`, `failed`, `reprint`) qua `confirm_print_job_result()` / `create_reprint_job()`, mỗi `print_job` chỉ trừ giấy trên máy tối đa **1 lần** (`paper_deducted_count`), chống trừ trùng khi retry; tiêu hao mực chưa có định mức tự động cứng mà để cấu hình/ghi nhận kiểm kê thực tế.
-5. **Kho tư liệu Media riêng (`media_folders`, `media_assets`, bucket private `media-library`):**
+   - Thanh toán thành công không tự động trừ giấy hay xác nhận in xong. Khi nhân viên có quyền xác nhận kết quả thực tế (`printed` đủ số bản, `partial` in thiếu kèm lý do, hoặc `failed` in lỗi với `0` bản) qua `confirm_print_job_result()`, mỗi `print_job` chỉ trừ giấy trên máy tối đa **1 lần** (`supplies_deducted`, `printed_copies`, `wasted_copies`); lệnh in lại (`create_reprint_job`) yêu cầu lượt chụp hợp lệ đã thanh toán và còn ảnh thành phẩm `final` ở trạng thái `stored`. Tiêu hao mực chưa áp định mức tự động cứng mà để cấu hình/ghi nhận kiểm kê thực tế.
+5. **Kho tư liệu Media riêng (`media_folders`, `media_assets`, `storage_cleanup_jobs`, bucket private `media-library`):**
    - Tách hoàn toàn bucket `media-library` (private) khỏi `customer-photos`.
-   - `MediaAssetValidator` kiểm tra MIME thật bằng `finfo`, khớp phần mở rộng và chữ ký nhị phân (JPG/PNG/WebP/PDF/MP4, tối đa 25 MiB).
+   - `MediaAssetValidator` kiểm tra MIME thật bằng `finfo`, khớp phần mở rộng và chữ ký nhị phân (JPG/PNG/WebP/PDF/MP4, tối đa 25 MiB). Upload kiểm tra DB trước (`prepare_media_asset_upload`), xóa đồng bộ 2 pha (`begin_delete_media_asset` → `deleting` → Storage delete → `finalize_delete_media_asset`) và ghi `storage_cleanup_jobs` khi hoàn tác/xóa Storage gặp lỗi.
    - Phân quyền chặt: `owner`, `manager`, `media` quản lý thư mục/tư liệu trong cơ sở được phân công; `media` bị chặn tuyệt đối khỏi tra cứu/tải ảnh khách (`customer-photos`); `technician`/`staff` bị chặn khỏi kho tư liệu Media.
 6. **Xử lý tồn đọng Phase 4 – upload đồng thời (`004_phase5_operations.sql` + `SupabaseStorageClient` + `PhotoSyncController`):**
    - `SupabaseStorageClient::uploadObject()` mặc định `x-upsert: false` để không ghi đè object khác nội dung khi hai request đồng thời chạy.

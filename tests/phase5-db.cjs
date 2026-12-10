@@ -48,6 +48,7 @@ async function run() {
         await db.exec(readSql('migrations/002_phase4_photo_storage.sql'));
         await db.exec(readSql('migrations/003_phase4_hardening.sql'));
         await db.exec(readSql('migrations/004_phase5_operations.sql'));
+        await db.exec(readSql('migrations/005_phase5_hardening.sql'));
 
         const ownerId = '00000000-0000-4000-8000-000000000030';
         const managerId = '00000000-0000-4000-8000-000000000031';
@@ -149,18 +150,36 @@ async function run() {
         const jobs = (await one('select list_branch_print_jobs($1) as res', [branchDemo.id])).res;
         assert.equal(jobs.length, 1);
         const pjId = jobs[0].id;
-        const pjConf = (await one('select confirm_print_job_result($1,$2,$3,$4,$5,$6) as res', [branchDemo.id, pjId, 'printed', 2, 1, 'In 2 bản đạt + 1 tờ kẹt'])).res;
+        // Upload 1..4 & final slots for sess1 so print/reprint checks have a stored final photo.
+        const pjConf = (await one('select confirm_print_job_result($1,$2,$3,$4,$5,$6) as res', [branchDemo.id, pjId, 'partial', 1, 1, 'In 1 bản đạt, bản 2 hết giấy'])).res;
         assert.equal(pjConf.ok, true);
+        assert.equal(pjConf.status, 'partial');
         assert.equal(pjConf.idempotent, false);
-        assert.equal(pjConf.paper_remaining, 97); // 100 - (2 + 1) = 97
+        assert.equal(pjConf.paper_remaining, 98); // 100 - (1 + 1) = 98
 
-        // Retry print confirm MUST NOT deduct paper twice!
-        const pjRetry = (await one('select confirm_print_job_result($1,$2,$3,$4,$5,$6) as res', [branchDemo.id, pjId, 'printed', 2, 1, 'Retry'])).res;
+        // Full 'printed' confirmation with < requested_copies must fail; changing result after confirmed fails!
+        await assert.rejects(
+            db.query('select confirm_print_job_result($1,$2,$3,$4,$5,$6)', [branchDemo.id, pjId, 'printed', 2, 0, 'Đổi sang in đủ']),
+            /print_job_already_confirmed/
+        );
+
+        // Exact-same retry confirm MUST NOT deduct paper twice!
+        const pjRetry = (await one('select confirm_print_job_result($1,$2,$3,$4,$5,$6) as res', [branchDemo.id, pjId, 'partial', 1, 1, 'Retry'])).res;
         assert.equal(pjRetry.idempotent, true);
-        assert.equal(pjRetry.paper_remaining, 97);
+        assert.equal(pjRetry.paper_remaining, 98);
 
         const reprint = (await one('select create_reprint_job($1,$2,$3,$4) as res', [branchDemo.id, jobs[0].session_id, 1, 'In bù 1 tờ'])).res;
         assert.equal(reprint.ok, true);
+
+        // Full printed cannot be confirmed when printed < requested on the new reprint job
+        await assert.rejects(
+            db.query('select confirm_print_job_result($1,$2,$3,$4,$5,$6)', [branchDemo.id, reprint.print_job_id, 'printed', 0, 1, '']),
+            /use partial or failed/
+        );
+        // Valid failed confirmation requires printed_copies=0 & error_description
+        const pjFail = (await one('select confirm_print_job_result($1,$2,$3,$4,$5,$6) as res', [branchDemo.id, reprint.print_job_id, 'failed', 0, 1, 'Hết cuộn giấy'])).res;
+        assert.equal(pjFail.status, 'failed');
+        assert.equal(pjFail.paper_remaining, 97);
 
         // 4. UC04 Incident lifecycle + new-order block while paused + customer data preservation
         const incOpen = (await one('select open_booth_incident($1,$2,$3,$4,$5,$6,$7) as res', [
@@ -202,35 +221,100 @@ async function run() {
         assert.equal(resolved.status, 'resolved');
         assert.equal(resolved.booth_status, 'ready');
 
-        // Faulty printer blocks kiosk_create_order too!
-        await one('select upsert_booth_device($1,$2,$3,$4,$5,$6,$7,$8,$9)', [branchDemo.id, prn.device_id, boothA.id, 'PRN-01', 'DNP', 'printer', null, 'faulty', 'Lỗi nhiệt']);
+        // Unified readiness checks: retired printer / missing camera blocks ready & kiosk_create_order; unpaid retry blocked; paid IPN preserved with anomaly!
+        await one('select upsert_booth_device($1,$2,$3,$4,$5,$6,$7,$8,$9)', [branchDemo.id, prn.device_id, boothA.id, 'PRN-01', 'DNP', 'printer', null, 'retired', 'Ngừng sử dụng']);
         await asUser('service_role');
         assert.equal((await one('select kiosk_create_order($1,$2,$3,$4::smallint,$5,$6,$7) as res', [tokA, 'classic', 'STRIP_4', 2, 'PR5-003', 'REF5-003', 15])).res.error, 'booth_device_unavailable');
+        await asUser('authenticated', ownerId);
+        await assert.rejects(db.query('select set_booth_operational_status($1,$2,$3)', [branchDemo.id, boothA.id, 'ready']), /ready conditions/);
+        // Add replacement ready printer -> create unpaid order -> mark replacement printer faulty -> verify retry blocked & late IPN still grants session with anomaly!
+        const prn2 = (await one('select upsert_booth_device($1,$2,$3,$4,$5,$6,$7,$8,$9) as res', [
+            branchDemo.id, null, boothA.id, 'PRN-02', 'DNP DS-RX1HS #2', 'printer', 'SN-PRN-02', 'ready', 'Máy mới'
+        ])).res;
+        await asUser('service_role');
+        const ordLate = (await one('select kiosk_create_order($1,$2,$3,$4::smallint,$5,$6,$7) as res', [tokA, 'classic', 'STRIP_4', 2, 'PR5-LATE', 'REF5-LATE', 15])).res;
+        assert.equal(ordLate.ok, true);
         await asUser('authenticated', techId);
-        await one('select upsert_booth_device($1,$2,$3,$4,$5,$6,$7,$8,$9)', [branchDemo.id, prn.device_id, boothA.id, 'PRN-01', 'DNP', 'printer', null, 'ready', 'OK']);
+        await one('select upsert_booth_device($1,$2,$3,$4,$5,$6,$7,$8,$9)', [branchDemo.id, prn2.device_id, boothA.id, 'PRN-02', 'DNP', 'printer', null, 'faulty', 'Lỗi nhiệt']);
+        await asUser('service_role');
+        assert.equal((await one('select kiosk_retry_payment($1,$2,$3,$4) as res', [tokA, 'PR5-LATE', 'REF5-LATE-2', 15])).res.error, 'booth_device_unavailable');
+        const ipnLate = (await one('select process_vnpay_ipn($1,$2,$3,$4,$5,$6,$7,$8) as res', ['REF5-LATE', 'VNP5LATE', 70000, 'TMN', '00', '00', 'NCB', '20261211120500'])).res;
+        assert.equal(ipnLate.rsp_code, '00');
+        assert.ok(ipnLate.session_code);
+        assert.equal(ipnLate.booth_not_ready_reason, 'booth_device_unavailable');
+        // New session without stored final photo MUST be rejected from create_reprint_job!
+        await asUser('authenticated', staffId);
+        const lateSessRow = await one("select id from public.photo_sessions where code = $1", [ipnLate.session_code]);
+        assert.ok(lateSessRow); // Branch staff may read session metadata for their own booth.
+        await asUser('authenticated', otherOwnerId);
+        assert.equal(await one("select id from public.photo_sessions where code = $1", [ipnLate.session_code]), undefined);
+        await db.exec('reset role');
+        const lateSessId = (await one("select id from public.photo_sessions where code = $1", [ipnLate.session_code])).id;
+        await asUser('authenticated', staffId);
+        await assert.rejects(db.query('select create_reprint_job($1,$2,$3,$4)', [branchDemo.id, lateSessId, 1, 'Chưa chụp']), /Valid stored final photo/);
+        await asUser('authenticated', techId);
+        await one('select upsert_booth_device($1,$2,$3,$4,$5,$6,$7,$8,$9)', [branchDemo.id, prn2.device_id, boothA.id, 'PRN-02', 'DNP', 'printer', null, 'ready', 'OK']);
+        // Cancel late session so booth becomes idle for subsequent tests if needed
+        await asUser('authenticated', ownerId);
+        await db.query('select release_booth_session($1,$2)', [branchDemo.id, boothA.id]);
 
-        // 5. Inventory, immutable movements, accessories & warehouse->booth supply transfer
+        // 5. Inventory RBAC split (Owner global catalog vs Manager branch config), sign rules, staff guard, supply conversion & branch idempotency!
         await asUser('authenticated', managerId);
-        const paperItem = (await one('select upsert_inventory_item($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) as res', [
-            branchDemo.id, null, 'VT-PAPER-1015', 'Giấy in 10x15', 'consumable', 'Giấy ảnh', 'cuộn', '200 tờ/cuộn', 'quantity', 5, 10, true
+        await assert.rejects(
+            db.query('select upsert_inventory_item($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)', [
+                branchDemo.id, null, 'VT-HACK', 'Hack', 'consumable', '', 'cuộn', '', 'quantity', 5, 10, true, 'paper', 200
+            ]),
+            { code: '42501' }
+        );
+        await asUser('authenticated', ownerId);
+        const paperItem = (await one('select upsert_inventory_item($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as res', [
+            branchDemo.id, null, 'VT-PAPER-1015', 'Giấy in 10x15', 'consumable', 'Giấy ảnh', 'cuộn', '200 tờ/cuộn', 'quantity', 5, 10, true, 'paper', 200
         ])).res;
-        const accItem = (await one('select upsert_inventory_item($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) as res', [
-            branchDemo.id, null, 'PK-GLASS-01', 'Kính trái tim', 'accessory', 'Phụ kiện', 'chiếc', 'Nhựa', 'unit', 2, 4, true
+        const inkItem = (await one('select upsert_inventory_item($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as res', [
+            branchDemo.id, null, 'VT-INK-01', 'Mực nhiệt DNP', 'consumable', 'Mực in', 'hộp', '100%', 'quantity', 2, 5, true, 'ink', 100
+        ])).res;
+        const accItem = (await one('select upsert_inventory_item($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as res', [
+            branchDemo.id, null, 'PK-GLASS-01', 'Kính trái tim', 'accessory', 'Phụ kiện', 'chiếc', 'Nhựa', 'unit', 2, 4, true, 'accessory', null
         ])).res;
 
-        // Staff cannot do 'receipt' or 'adjustment', only 'usage'/'stocktake'/'damaged'
+        // Manager attaches global paper item to newBr without modifying inventory_items
+        await asUser('authenticated', otherOwnerId);
+        await assert.rejects(db.query('select upsert_branch_inventory_config($1,$2,$3,$4)', [branchDemo.id, paperItem.item_id, 4, 2]), { code: '42501' });
+        await asUser('authenticated', managerId);
+        const branchCfg = (await one('select upsert_branch_inventory_config($1,$2,$3,$4) as res', [branchDemo.id, paperItem.item_id, 5, 0])).res;
+        assert.equal(branchCfg.ok, true);
+        assert.equal(branchCfg.minimum_quantity, 5);
+
+        // Staff DENIED receipt, stocktake, adjustment; Staff usage with positive delta REJECTED; damaged consistency enforced!
         await asUser('authenticated', staffId);
         await assert.rejects(db.query('select record_stock_movement($1,$2,$3,$4,$5,$6)', [branchDemo.id, paperItem.item_id, 'receipt', 5, 0, 'Nhập kho']), { code: '42501' });
+        await assert.rejects(db.query('select record_stock_movement($1,$2,$3,$4,$5,$6)', [branchDemo.id, paperItem.item_id, 'stocktake', 5, 0, 'Tự tăng kiểm kê']), { code: '42501' });
+        await assert.rejects(db.query('select record_stock_movement($1,$2,$3,$4,$5,$6)', [branchDemo.id, paperItem.item_id, 'usage', 5, 0, 'Usage dương lén']), /Usage must decrease/);
+        await assert.rejects(db.query('select record_stock_movement($1,$2,$3,$4,$5,$6)', [branchDemo.id, paperItem.item_id, 'damaged', 0, 1, 'Hỏng không trừ tồn']), /Damaged record must convert/);
 
         // Over-withdrawal blocked
         await assert.rejects(db.query('select record_stock_movement($1,$2,$3,$4,$5,$6)', [branchDemo.id, paperItem.item_id, 'usage', -20, 0, 'Xuất lố']), /insufficient_stock/);
 
-        // Withdraw 6 rolls -> stock becomes 4 <= min 5 -> is_low true!
+        // Withdraw 6 rolls -> stock becomes 4 <= min 5 -> is_low true! Same key+payload is idempotent; same key+DIFFERENT payload fails!
         const mv1 = (await one('select record_stock_movement($1,$2,$3,$4,$5,$6,$7) as res', [branchDemo.id, paperItem.item_id, 'usage', -6, 0, 'Xuất dùng cuối tuần', 'idemp-1'])).res;
         assert.equal(mv1.quantity_after, 4);
         assert.equal(mv1.is_low, true);
-        // Same idempotency key does not re-deduct
         assert.equal((await one('select record_stock_movement($1,$2,$3,$4,$5,$6,$7) as res', [branchDemo.id, paperItem.item_id, 'usage', -6, 0, 'Xuất dùng cuối tuần', 'idemp-1'])).res.idempotent, true);
+        await assert.rejects(
+            db.query('select record_stock_movement($1,$2,$3,$4,$5,$6,$7)', [branchDemo.id, paperItem.item_id, 'usage', -1, 0, 'Khác payload cùng key', 'idemp-1']),
+            /idempotency_key_conflict/
+        );
+        // Same key allowed on DIFFERENT branch!
+        await asUser('authenticated', otherOwnerId);
+        await db.query('select upsert_branch_inventory_config($1,$2,$3,$4)', [branchHd.id, paperItem.item_id, 2, 10]);
+        const mvHd = (await one('select record_stock_movement($1,$2,$3,$4,$5,$6,$7) as res', [branchHd.id, paperItem.item_id, 'usage', -2, 0, 'HD dùng key trùng tên', 'idemp-1'])).res;
+        assert.equal(mvHd.quantity_after, 8);
+
+        // Damaged record decreases usable by 1 and increases damaged by 1 -> usable 4 -> 3!
+        await asUser('authenticated', staffId);
+        const dmgRes = (await one('select record_stock_movement($1,$2,$3,$4,$5,$6,$7) as res', [branchDemo.id, paperItem.item_id, 'damaged', -1, 1, 'Cuộn bị ẩm', 'idemp-dmg'])).res;
+        assert.equal(dmgRes.quantity_after, 3);
+        assert.equal(dmgRes.damaged_quantity, 1);
 
         // Accessory unit tracking
         const au1 = (await one('select upsert_accessory_unit($1,$2,$3,$4,$5,$6,$7) as res', [branchDemo.id, null, accItem.item_id, 'PK-GL-001', 'available', 'Mới', null])).res;
@@ -241,35 +325,52 @@ async function run() {
         await assert.rejects(db.query('delete from public.stock_movements'), /immutable/);
         await assert.rejects(db.query('update public.stock_movements set delta = 999'), /immutable/);
 
-        // Technician loads 1 roll (200 sheets) from warehouse (4 -> 3) into Booth K02 (90 -> 290)
+        // Technician load_booth_supplies: rejects ink->paper mismatch & wrong conversion ratio, enforces idempotency!
         await asUser('authenticated', techId);
-        const loadRes = (await one('select load_booth_supplies($1,$2,$3,$4,$5,$6,$7) as res', [
-            branchDemo.id, boothA.id, paperItem.item_id, 1, 'paper', 200, 'Thay cuộn giấy mới'
+        await assert.rejects(
+            db.query('select load_booth_supplies($1,$2,$3,$4,$5,$6,$7,$8)', [branchDemo.id, boothA.id, inkItem.item_id, 1, 'paper', 200, 'Nhầm mực vào giấy', 'load-bad-1']),
+            /supply kind/
+        );
+        await assert.rejects(
+            db.query('select load_booth_supplies($1,$2,$3,$4,$5,$6,$7,$8)', [branchDemo.id, boothA.id, paperItem.item_id, 1, 'paper', 150, 'Sai quy đổi 200', 'load-bad-2']),
+            /conversion ratio/
+        );
+        const loadRes = (await one('select load_booth_supplies($1,$2,$3,$4,$5,$6,$7,$8) as res', [
+            branchDemo.id, boothA.id, paperItem.item_id, 1, 'paper', 200, 'Thay cuộn giấy mới', 'load-idemp-1'
         ])).res;
-        assert.equal(loadRes.warehouse_quantity_after, 3);
+        assert.equal(loadRes.warehouse_quantity_after, 2);
         assert.equal(loadRes.booth_paper_remaining, 290);
+        // Replay with same key returns idempotent without double-deducting!
+        const loadReplay = (await one('select load_booth_supplies($1,$2,$3,$4,$5,$6,$7,$8) as res', [
+            branchDemo.id, boothA.id, paperItem.item_id, 1, 'paper', 200, 'Thay cuộn giấy mới', 'load-idemp-1'
+        ])).res;
+        assert.equal(loadReplay.idempotent, true);
+        assert.equal(loadReplay.warehouse_quantity_after, 2);
+        assert.equal(loadReplay.booth_paper_remaining, 290);
 
-        // 6. Media Library RBAC & isolation from customer-photos
+        // 6. Media Library RBAC, two-phase prepare/delete/cleanup & isolation from customer-photos!
         // Staff & Technician DENIED Media RPCs!
         await asUser('authenticated', staffId);
         await assert.rejects(db.query('select list_media_library($1)', [branchDemo.id]), { code: '42501' });
         await asUser('authenticated', techId);
         await assert.rejects(db.query('select list_media_library($1)', [branchDemo.id]), { code: '42501' });
 
-        // Media ALLOWED Media Library CRUD (except permanent delete), DENIED customer photos!
+        // Media ALLOWED Media Library CRUD (except delete/cleanup delete_failed), DENIED customer photos!
         await asUser('authenticated', mediaId);
         await assert.rejects(db.query('select search_customer_collections($1)', [branchDemo.id]), { code: '42501' });
+        await assert.rejects(db.query('select list_media_cleanup_jobs($1)', [branchDemo.id]), { code: '42501' });
 
         const folder = (await one('select upsert_media_folder($1,$2,$3,$4,$5) as res', [branchDemo.id, null, null, 'Khung Noel 2026', 'Template mùa đông'])).res;
         const assetPath = `${branchDemo.id}/00000000-0000-4000-8000-000000000777.png`;
+        assert.equal((await one('select prepare_media_asset_upload($1,$2,$3,$4,$5) as res', [branchDemo.id, folder.folder_id, 'Noel Frame', 'frame', assetPath])).res.ok, true);
         const asset = (await one('select create_media_asset($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) as res', [
             branchDemo.id, folder.folder_id, 'Noel Frame', 'frame', 'Khung viền đỏ', 'noel.png', 'image/png', 4096, sha256('noel'), assetPath
         ])).res;
         assert.equal(asset.ok, true);
 
-        // Cross-branch asset rejected; customer-photos path rejected
+        // Cross-branch & delete denied for Media
         await assert.rejects(db.query('select list_media_library($1)', [branchHd.id]), { code: '42501' });
-        await assert.rejects(db.query('select delete_media_asset($1,$2)', [branchDemo.id, asset.asset_id]), { code: '42501' });
+        await assert.rejects(db.query('select begin_delete_media_asset($1,$2)', [branchDemo.id, asset.asset_id]), { code: '42501' });
 
         // Locked account denied!
         await db.exec('reset role');
@@ -277,10 +378,17 @@ async function run() {
         await asUser('authenticated', mediaId);
         await assert.rejects(db.query('select list_media_library($1)', [branchDemo.id]), { code: '42501' });
 
-        // Owner CAN delete media asset
+        // Owner runs two-phase delete: begin -> simulated storage fail -> cleanup job listed -> download blocked -> finalize resolves cleanup job!
         await asUser('authenticated', ownerId);
-        const delAsset = (await one('select delete_media_asset($1,$2) as res', [branchDemo.id, asset.asset_id])).res;
-        assert.equal(delAsset.object_path, assetPath);
+        const beg = (await one('select begin_delete_media_asset($1,$2) as res', [branchDemo.id, asset.asset_id])).res;
+        assert.equal(beg.object_path, assetPath);
+        await assert.rejects(db.query('select get_media_asset_download($1,$2)', [branchDemo.id, asset.asset_id]), /pending deletion/);
+        await db.query('select record_media_cleanup_failure($1,$2,$3,$4,$5)', [branchDemo.id, asset.asset_id, assetPath, 'delete_failed', 'Timeout']);
+        const jobsPending = (await one('select list_media_cleanup_jobs($1) as res', [branchDemo.id])).res;
+        assert.equal(jobsPending.length, 1);
+        const finDel = (await one('select finalize_delete_media_asset($1,$2) as res', [branchDemo.id, asset.asset_id])).res;
+        assert.equal(finDel.object_path, assetPath);
+        assert.equal((await one('select list_media_cleanup_jobs($1) as res', [branchDemo.id])).res.length, 0);
 
         console.log('PASS Phase 5 DB (PGlite sequential): branches/booths/devices, UC04 lifecycle + order preservation, atomic inventory/immutability, print deduction, Media Library RBAC & Phase 4 upload claim');
     } finally {

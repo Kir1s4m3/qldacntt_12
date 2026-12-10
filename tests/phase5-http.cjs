@@ -103,9 +103,24 @@ async function run() {
         const boothA = '00000000-0000-4000-8000-000000000020';
         const itemPaper = '00000000-0000-4000-8000-000000000030';
 
-        // 1. Concurrent Stock Withdrawal Test across 2 parallel PHP workers (starting stock = 10, 2 requests try -7 simultaneously!)
+        // 1. Concurrent Stock Withdrawal + Idempotency Key Replay across 2 parallel PHP workers
+        // Starting stock = 10; 2 concurrent requests try -7 WITHOUT key -> exactly 1 succeeds!
         const owner1 = await loginAs(origin1, '/admin.php', 'owner5@example.invalid');
         const owner2 = await loginAs(origin2, '/admin.php', 'owner5@example.invalid');
+        const manager = await loginAs(origin1, '/admin.php', 'manager5@example.invalid');
+
+        // Manager CANNOT call upsert_inventory_item (403); CAN call upsert_branch_inventory_config
+        const mgrGlobalDeny = await call(origin1, '/admin.php', {
+            method: 'POST', cookie: manager.cookie,
+            form: { csrf: manager.csrf, branch: branchA, page: 'inventory', action: 'upsert_inventory_item', sku: 'VT-X', name: 'X', item_type: 'consumable', unit: 'cuộn', minimum_quantity: '5' },
+        });
+        assert.equal(mgrGlobalDeny.status, 403, 'Manager must be rejected from modifying shared inventory catalog');
+        const mgrBranchCfg = await call(origin1, '/admin.php', {
+            method: 'POST', cookie: manager.cookie,
+            form: { csrf: manager.csrf, branch: branchA, page: 'inventory', action: 'upsert_branch_inventory_config', item_id: itemPaper, minimum_quantity: '4', opening_qty: '0' },
+        });
+        assert.match(mgrBranchCfg.text, /Đã cập nhật cấu hình tồn kho cơ sở/);
+
         const [mv1, mv2] = await Promise.all([
             call(origin1, '/admin.php', {
                 method: 'POST', cookie: owner1.cookie,
@@ -121,6 +136,26 @@ async function run() {
         const failCount = outcomes.filter((t) => t.includes('Không đủ số lượng tồn kho')).length;
         assert.equal(okCount, 1, 'Exactly one parallel withdrawal of 7 from 10 must succeed');
         assert.equal(failCount, 1, 'Second parallel withdrawal must be blocked cleanly');
+
+        // Remaining stock = 3; 2 parallel load_booth_supplies calls with SAME idempotency_key -> deducted ONCE (3 -> 2)!
+        const [load1, load2] = await Promise.all([
+            call(origin1, '/admin.php', {
+                method: 'POST', cookie: owner1.cookie,
+                form: { csrf: owner1.csrf, branch: branchA, page: 'equipment', action: 'load_booth_supplies', booth_id: boothA, item_id: itemPaper, warehouse_qty: '1', target_kind: 'paper', units_added: '200', idempotency_key: 'http-load-1' },
+            }),
+            call(origin2, '/admin.php', {
+                method: 'POST', cookie: owner2.cookie,
+                form: { csrf: owner2.csrf, branch: branchA, page: 'equipment', action: 'load_booth_supplies', booth_id: boothA, item_id: itemPaper, warehouse_qty: '1', target_kind: 'paper', units_added: '200', idempotency_key: 'http-load-1' },
+            }),
+        ]);
+        assert.match(load1.text, /Đã nạp vật tư từ kho vào máy chụp/);
+        assert.match(load2.text, /Đã nạp vật tư từ kho vào máy chụp/);
+        // Different payload reusing SAME idempotency key in same branch MUST be rejected!
+        const loadConflict = await call(origin1, '/admin.php', {
+            method: 'POST', cookie: owner1.cookie,
+            form: { csrf: owner1.csrf, branch: branchA, page: 'equipment', action: 'load_booth_supplies', booth_id: boothA, item_id: itemPaper, warehouse_qty: '2', target_kind: 'paper', units_added: '400', idempotency_key: 'http-load-1' },
+        });
+        assert.match(loadConflict.text, /Mã idempotency_key đã được dùng/);
 
         // 2. Concurrent Phase 4 Upload Race Test (`x-upsert: false` + pending_sha256 claim across 2 parallel workers)
         const kCookie1 = (await call(origin1, '/api/kiosk/pair.php', { method: 'POST', jsonBody: { token: 'a'.repeat(64) } })).cookie;
@@ -211,10 +246,48 @@ async function run() {
         assert.ok(dlMedia.json().url.includes('__mock/media-object'));
         assert.equal((await call(origin1, `/api/media/download.php?branch=${branchA}&asset_id=${assetId}&format=json`, { cookie: tech.cookie })).status, 403);
 
-        // Lock media user mid-session -> immediate 403 on both /staff.php and /api/media/download.php!
+        // Lock media user mid-session -> immediate 403 on BOTH /staff.php and /api/media/download.php!
         await call(origin1, '/__test/lock-user?email=media5@example.invalid&locked=1');
         assert.equal((await call(origin1, `/staff.php?branch=${branchA}&page=media`, { cookie: media.cookie })).status, 403);
         assert.equal((await call(origin1, `/api/media/download.php?branch=${branchA}&asset_id=${assetId}&format=json`, { cookie: media.cookie })).status, 403);
+        await call(origin1, '/__test/lock-user?email=media5@example.invalid&locked=0');
+
+        // Two-phase consistency checks:
+        // (a) DB insert fails after Storage upload -> Storage file rolled back (no orphan object left!)
+        const beforeCount = fs.readdirSync(mediaDir).filter((n) => !n.endsWith('.meta.json')).length;
+        await call(origin1, '/__test/fail-next?target=create_media_asset');
+        const mFailDb = new FormData();
+        mFailDb.append('csrf', media.csrf);
+        mFailDb.append('branch', branchA);
+        mFailDb.append('page', 'media');
+        mFailDb.append('action', 'upload_media_asset');
+        mFailDb.append('name', 'Orphan Test');
+        mFailDb.append('asset_kind', 'frame');
+        mFailDb.append('media_file', new Blob([VALID_PNG], { type: 'image/png' }), 'orphan.png');
+        const upFailDb = await call(origin1, '/staff.php', { method: 'POST', cookie: media.cookie, formData: mFailDb });
+        assert.match(upFailDb.text, /Yêu cầu chưa thành công/);
+        const afterCount = fs.readdirSync(mediaDir).filter((n) => !n.endsWith('.meta.json')).length;
+        assert.equal(afterCount, beforeCount, 'Storage object MUST be rolled back when create_media_asset DB fails');
+
+        // (b) Owner delete fails on Storage -> asset moves to 'deleting', cleanup job recorded, download returns 409, retry delete clears DB & Storage!
+        await call(origin1, '/__test/fail-next?target=media_delete');
+        const delFail = await call(origin1, '/admin.php', {
+            method: 'POST', cookie: owner1.cookie,
+            form: { csrf: owner1.csrf, branch: branchA, page: 'media', action: 'delete_media_asset', asset_id: assetId },
+        });
+        assert.match(delFail.text, /Chờ xóa Storage/);
+        assert.equal((await call(origin1, `/api/media/download.php?branch=${branchA}&asset_id=${assetId}&format=json`, { cookie: media.cookie })).status, 409);
+        const delRetry = await call(origin1, '/admin.php', {
+            method: 'POST', cookie: owner1.cookie,
+            form: { csrf: owner1.csrf, branch: branchA, page: 'media', action: 'delete_media_asset', asset_id: assetId },
+        });
+        assert.match(delRetry.text, /Đã xóa tư liệu khỏi kho và Storage/);
+
+        // Staff CANNOT submit stocktake over POST (403)
+        assert.equal((await call(origin1, '/staff.php', {
+            method: 'POST', cookie: staff.cookie,
+            form: { csrf: staff.csrf, branch: branchA, page: 'inventory', action: 'record_stock_movement', item_id: itemPaper, reason: 'stocktake', direction: 'in', quantity: '5', note: 'Bypass' },
+        })).status, 403);
 
         console.log('PASS Phase 5 HTTP integration: parallel stock lock, Phase 4 concurrent upload conflict guard, UC04, private media-library, RBAC & locked user');
     } finally {

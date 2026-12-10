@@ -141,7 +141,7 @@ final class KioskApiController
                 $err = (string) ($res['error'] ?? 'create_order_failed');
                 $status = match ($err) {
                     'kiosk_unpaired', 'invalid_kiosk_token' => 401,
-                    'branch_unavailable', 'booth_unavailable', 'booth_busy', 'booth_supplies_low', 'booth_device_unavailable' => 409,
+                    'branch_unavailable', 'booth_unavailable', 'booth_busy', 'booth_supplies_low', 'booth_device_unavailable', 'booth_has_blocking_incident' => 409,
                     default => 422,
                 };
                 self::sendJson($status, [
@@ -271,7 +271,7 @@ final class KioskApiController
                 $status = match ($err) {
                     'kiosk_unpaired', 'invalid_kiosk_token' => 401,
                     'order_not_found' => 404,
-                    'booth_unavailable', 'booth_busy', 'order_cancelled' => 409,
+                    'branch_unavailable', 'booth_unavailable', 'booth_busy', 'booth_supplies_low', 'booth_device_unavailable', 'booth_has_blocking_incident', 'order_cancelled' => 409,
                     default => 422,
                 };
                 self::sendJson($status, [
@@ -427,7 +427,8 @@ final class KioskApiController
             'booth_unavailable' => 'Máy chụp hiện đang tạm ngưng hoặc bảo trì. Vui lòng liên hệ nhân viên.',
             'booth_busy' => 'Máy chụp đang có lượt chụp chưa hoàn tất. Vui lòng đợi hoặc báo nhân viên.',
             'booth_supplies_low' => 'Máy chụp hiện không đủ giấy hoặc mực in để phục vụ lượt mới. Vui lòng báo nhân viên.',
-            'booth_device_unavailable' => 'Thiết bị máy ảnh hoặc máy in của buồng chụp đang bảo trì. Vui lòng báo nhân viên.',
+            'booth_device_unavailable' => 'Thiết bị máy ảnh hoặc máy in của buồng chụp đang bảo trì hoặc chưa sẵn sàng. Vui lòng báo nhân viên.',
+            'booth_has_blocking_incident' => 'Máy chụp đang có sự cố nghiêm trọng chưa xử lý xong. Vui lòng báo nhân viên.',
             'invalid_filter' => 'Sắc ảnh bạn chọn hiện không khả dụng.',
             'invalid_package', 'price_not_configured' => 'Gói khung ảnh hiện chưa sẵn sàng.',
             'invalid_print_copies' => sprintf(
