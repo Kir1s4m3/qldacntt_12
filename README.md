@@ -55,7 +55,9 @@ photobooth/
 └── start-local.ps1          Chạy máy chủ PHP cục bộ
 ```
 
-Để tìm hiểu theo thứ tự: `public/index.php` → `app/bootstrap.php` → `app/controllers/KioskController.php` → `app/views/kiosk.php` → `public/assets/js/kiosk.js`. Đổi màu chung trong `public/assets/css/base.css`. Sửa tên, giá và danh mục khung trong `config/config.php`. Khi dùng máy chủ PHP riêng, `public/` là web root. Chưa có cơ sở dữ liệu nên chưa tạo thư mục `database` hay `app/models`. Các cấu hình giá, màu, số bản in và tên cơ sở hiện là giả định cho bản UI, cần xác nhận trước khi triển khai thật.
+Luồng kiosk đi từ `public/index.php` qua bootstrap và controller tới view. Admin và Staff lấy dữ liệu mẫu qua `app/models/DemoRepository.php`. Cấu hình trong `config/config.php` chỉ dành cho giao diện. PHP đọc cấu hình Supabase riêng từ môi trường máy chủ khi gọi `SupabaseClient::fromEnvironment()`. Bản demo chạy độc lập với dịch vụ ngoài.
+
+Thiết kế PostgreSQL nằm trong `database/`. Xem [kế hoạch](docs/PLAN.md) và [tiến độ, kết quả kiểm thử và thứ tự chạy SQL](docs/PROGRESS.md). Khi triển khai, dùng `public/` làm document root. Với bố cục XAMPP trong htdocs, Apache cần cho phép các chỉ thị Options và FileInfo trong .htaccess và bật mod_rewrite.
 
 ## Chức năng của bản đầu
 
@@ -92,7 +94,7 @@ Thay đổi quản lý được giữ trong **sessionStorage**, chưa lưu bền
 ## Hướng mở rộng backend và cơ sở dữ liệu
 
 1. Chốt các màn hình, giá, quy tắc lượt chụp, quy tắc lương và ma trận quyền.
-2. Thêm repository PHP để truy cập cơ sở dữ liệu bằng PDO; giữ các file view và CSS độc lập. Dữ liệu mẫu hiện tập trung trong một file để dễ thay thế.
+2. Khi tích hợp, bổ sung các repository nghiệp vụ sử dụng lớp kết nối Supabase phía PHP.
 3. Thêm controller/endpoint cho từng nghiệp vụ; chuyển thao tác trong các module quản lý sang gọi API. `public/assets/js/admin/store.js` là điểm tiếp nhận dữ liệu UI, không chứa thông tin kết nối DB.
 4. Thêm đăng nhập, session máy chủ, CSRF và kiểm tra quyền tại **mọi endpoint**. Các vai trò hiển thị trên UI chưa phải cơ chế bảo mật.
 5. Giá và trạng thái thanh toán phải được xác nhận phía máy chủ; callback thanh toán cần chống xử lý trùng, mỗi giao dịch hợp lệ chỉ mở một lượt.

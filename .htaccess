@@ -1,0 +1,8 @@
+Options -Indexes -MultiViews
+RewriteEngine On
+# The project may live under htdocs. Only the public application is web content.
+RewriteRule "(^|/)\." - [F,END]
+RewriteRule ^(?:index\.php|public/(?:index|staff|admin|gallery)\.php)?$ - [END]
+RewriteRule ^public/?$ - [L]
+RewriteRule ^public/assets/[A-Za-z0-9_./-]+\.(?:css|js|svg|jpg|png|woff2)$ - [END]
+RewriteRule ^ - [F,END]

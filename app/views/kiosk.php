@@ -52,7 +52,7 @@ require __DIR__ . '/partials/head.php';
 </dialog>
 <div id="toast" class="toast" role="status" hidden></div>
 <!-- Truyền cấu hình PHP sang JS qua JSON đã escape, không ghép mã JavaScript. -->
-<script id="app-config" type="application/json"><?= json_data($config) ?></script>
+<script id="app-config" type="application/json"><?= json_data($kioskSettings) ?></script>
 <script src="assets/vendor/qrcode.js" defer></script>
 <script type="module" src="assets/js/kiosk.js"></script>
 <?php require __DIR__ . '/partials/interface-switcher.php'; ?>

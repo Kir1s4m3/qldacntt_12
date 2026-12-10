@@ -19,7 +19,7 @@ final class AdminController
             http_response_code(404);
             $page = 'overview';
         }
-        $demo = require dirname(__DIR__) . '/data/demo.php';
+        $demo = DemoRepository::dashboard();
         require dirname(__DIR__) . '/views/admin.php';
     }
 }
