@@ -5,6 +5,9 @@ final class AdminController
 {
     public static function show(array $config): void
     {
+        if (AccessController::handle($config, true)) {
+            return;
+        }
         $navigation = [
             'overview' => ['Tổng quan', 'home'],
             'media' => ['Ảnh & kho tư liệu', 'frame'],

@@ -1,5 +1,28 @@
 # Tiến độ PhotoRain
 
+## Giai đoạn 2 · Đã triển khai cục bộ, chờ nghiệm thu trên Supabase
+
+Đã đối chiếu 37 quan hệ ở mục 4.2 PTTKHT với 20 bảng nền tảng. Schema hiện có 21 bảng public, bổ sung employee_accounts để thu hồi quyền toàn hệ thống. Tám UC giữ theo kế hoạch. QLDA yêu cầu thu hồi quyền người nghỉ việc ngay cả khi họ còn phiên. Kiểm tra trạng thái diễn ra tại RLS và các RPC quản lý. Quyền kho ảnh khách độc lập với vai trò Media.
+
+| Quan hệ trong PTTKHT | Ánh xạ hiện tại và phần dành cho migration nghiệp vụ |
+|---|---|
+| branches, employees, branchAssignments, accounts | branches, employee_accounts, branch_memberships và auth.users. Hồ sơ nhân sự, ngày hiệu lực và lịch sử điều chuyển bổ sung ở giai đoạn nhân sự. |
+| roles, permissions, accountRoles, rolePermissions | Năm vai trò cố định, một vai trò hiện hành tại mỗi cơ sở. Ràng buộc SQL, RLS và RPC thực thi quyền. Mô hình nhiều vai trò đồng thời hoặc lịch sử gán cần migration nếu cửa hàng sử dụng. |
+| shootingRooms, devices | booths đại diện máy tại cơ sở. Phòng riêng, máy in, thiết bị con và bảo trì chi tiết thuộc giai đoạn thiết bị. |
+| cameraFilters, photoFrames, servicePackages, servicePrices | Gói và giá mẫu trong packages, tiền chốt trong service_orders. Danh mục filter, layout và giá hiệu lực theo kỳ bổ sung khi tích hợp chụp/thanh toán. |
+| serviceOrders, paymentTransactions, photoSessions, photoCollections, mediaFiles, printJobs, downloadLinks | service_orders, payment_attempts, photo_sessions, photo_collections, media_files, print_jobs, download_links. Giữ các vị trí ảnh cần giao, lưu private, hạn nhận gốc và audit cấp lại. Trạng thái tác nghiệp chi tiết bổ sung cùng API. |
+| materialFolders, materials | media_assets hiện quản lý tư liệu theo cơ sở. Cây thư mục và phiên bản thuộc giai đoạn Media. |
+| inventoryItems, branchInventories, accessoryUnits, inventoryTransactions | inventory_items, stock_movements. Tổng tồn theo cơ sở từ phát sinh. Ngưỡng tồn, vật tư hỏng và phụ kiện định danh cần migration vật tư. |
+| workShifts, attendanceRecords | staff_shifts và attendance. Luồng đổi ca, duyệt và chốt công bổ sung khi triển khai nhân sự. |
+| salaryPolicies, employeeSalaryPolicies, kpiCriteria, policyKpiCriteria, kpiAssessments, payrolls, payrollEntries | payroll_entries giữ số liệu theo kỳ. Chính sách có hiệu lực, đánh giá KPI, bảng tổng hợp và lịch sử duyệt được giữ trong phạm vi giai đoạn lương. |
+| shiftClosings | shift_closures. Quan hệ giữa từng giao dịch và kỳ chốt sẽ bổ sung ở giai đoạn doanh thu. |
+
+Hai DOCX được trích xuất theo thứ tự đoạn/bảng và đối chiếu ngữ cảnh ảnh. PTTKHT có 26 ảnh, QLDA có 14 ảnh gồm cả ảnh bìa, chữ ký, sơ đồ và màn hình mẫu. Đối chiếu bảng dựa vào văn bản mục 4.2. Chữ nhỏ trong sơ đồ tổng quan chưa được xác minh từng nhãn. CNTC-P2P dùng cấu hình riêng frontend/backend. PhotoRain chỉ cần URL và publishable key phía PHP cho Auth và PostgREST.
+
+**Đã kiểm thử cục bộ.** PGlite chạy schema, RLS, seed và kiểm tra thu hồi quyền, phạm vi cơ sở, RPC quản lý, bảo vệ Storage và tính nhất quán ảnh. Kiểm thử HTTP với Auth/PostgREST giả lập chạy đăng nhập, đổi session ID, refresh, CSRF, từ chối sai vai trò/cơ sở và đăng xuất. Bộ mô phỏng không xác nhận khả năng kết nối TLS, cấp token hoặc cấu hình Dashboard trên project thật.
+
+**Chờ chủ dự án.** Làm theo mục “Kích hoạt Database và Auth” trong README để chạy SQL, tạo tài khoản và điền .env cục bộ. Sau đó nghiệm thu phiên đang mở khi khóa tài khoản, kiểm tra hai cơ sở và các vai trò trên project thật. Chưa kết nối dịch vụ thật. Các kết quả bên dưới là hồ sơ của giai đoạn nền tảng.
+
 Ngày 11/12/2026. **Đã hoàn thành giai đoạn nền tảng và kiểm thử cục bộ.** Kế hoạch được duyệt nằm trong [PLAN.md](PLAN.md). Supabase và VNPay thật chưa được kết nối. Chưa triển khai đăng nhập, thanh toán, upload hoặc cấp lại QR.
 
 ## Công việc và quyết định kỹ thuật

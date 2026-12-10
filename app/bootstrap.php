@@ -12,6 +12,8 @@ spl_autoload_register(static function (string $class): void {
         'StaffController' => 'controllers/StaffController.php',
         'DemoRepository' => 'models/DemoRepository.php',
         'SupabaseClient' => 'services/SupabaseClient.php',
+        'ServerSettings' => 'services/ServerSettings.php',
+        'AccessController' => 'controllers/AccessController.php',
     ];
     if (isset($classes[$class])) {
         require __DIR__ . '/' . $classes[$class];

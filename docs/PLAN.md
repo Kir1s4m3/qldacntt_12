@@ -1,6 +1,10 @@
 
 # PhotoRain — kế hoạch tích hợp xử lý thiếu ảnh và cấp lại QR
 
+## Giai đoạn 2 · Database, Authentication và Authorization
+
+Áp dụng schema, RLS và dữ liệu thử nghiệm trên project riêng. Supabase Auth quản lý danh tính và mật khẩu. PHP quản lý phiên phía máy chủ. Quyền được kiểm tra theo phân công tại cơ sở cho từng yêu cầu. Chủ quản lý phân công và khóa tài khoản. Quản lý xem dữ liệu cơ sở. Nhân viên xem ca cá nhân, kỹ thuật viên xem sự cố, Media xem tư liệu của cơ sở. Phân quyền ảnh khách tiếp tục theo UC03. Nghiệm thu cục bộ và nghiệm thu trên project thật được ghi riêng trong PROGRESS.md.
+
 ## 1. Quy tắc bàn giao ảnh
 
 - Giữ tám Use Case hiện có. Bổ sung **lỗi lưu và đồng bộ** vào UC02, **tra cứu, xử lý QR lỗi và cấp lại liên kết** vào UC03. Dùng màn hình Staff/Admin hiện có theo quyền.

@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
 
-/** Read-only PostgREST transport. Configuration is loaded only on explicit use. */
-final class SupabaseClient
+/** Server-side Auth and PostgREST transport. */
+class SupabaseClient
 {
     private string $origin;
     private string $publishableKey;
@@ -19,7 +19,8 @@ final class SupabaseClient
 
     public static function fromEnvironment(): self
     {
-        return new self((string) getenv('SUPABASE_URL'), (string) getenv('SUPABASE_PUBLISHABLE_KEY'));
+        $settings = ServerSettings::load(dirname(__DIR__, 2) . '/.env');
+        return new self($settings['SUPABASE_URL'], $settings['SUPABASE_PUBLISHABLE_KEY']);
     }
 
     public function select(string $table, array $query = [], ?string $userToken = null): array
@@ -27,6 +28,41 @@ final class SupabaseClient
         if (!preg_match('/^[a-z][a-z0-9_]*$/D', $table)) {
             throw new InvalidArgumentException('Invalid table name.');
         }
+        return $this->request('/rest/v1/' . $table . '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986), $userToken);
+    }
+
+    public function password(string $email, string $password): array
+    {
+        return $this->request('/auth/v1/token?grant_type=password', null, compact('email', 'password'));
+    }
+
+    public function refresh(string $token): array
+    {
+        return $this->request('/auth/v1/token?grant_type=refresh_token', null, ['refresh_token' => $token]);
+    }
+
+    public function logout(string $token): void
+    {
+        $this->request('/auth/v1/logout?scope=local', $token, []);
+    }
+
+    public function account(string $token, array $params): array
+    {
+        return $this->request('/rest/v1/rpc/manage_branch_account', $token, $params);
+    }
+
+    public function branchAccounts(string $token, string $site): array
+    {
+        return $this->request('/rest/v1/rpc/branch_accounts', $token, ['site'=>$site]);
+    }
+
+    public function lockEmployee(string $token, string $email, bool $locked): void
+    {
+        $this->request('/rest/v1/rpc/set_employee_lock', $token, ['employee_email'=>$email,'disable'=>$locked]);
+    }
+
+    protected function request(string $path, ?string $userToken, ?array $payload = null): array
+    {
         $headers = ['Accept: application/json', 'apikey: ' . $this->publishableKey];
         if ($userToken !== null) {
             if (!preg_match('/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/D', $userToken)) {
@@ -37,8 +73,11 @@ final class SupabaseClient
         if (!function_exists('curl_init')) {
             throw new RuntimeException('PHP cURL is required for Supabase.');
         }
-        $url = $this->origin . '/rest/v1/' . $table . '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
-        $request = curl_init($url);
+        $request = curl_init($this->origin . $path);
+        if ($payload !== null) {
+            $headers[] = 'Content-Type: application/json';
+            curl_setopt($request, CURLOPT_POSTFIELDS, json_encode((object) $payload, JSON_THROW_ON_ERROR));
+        }
         curl_setopt_array($request, [
             CURLOPT_HTTPHEADER => $headers,
             CURLOPT_RETURNTRANSFER => true,
@@ -51,6 +90,9 @@ final class SupabaseClient
             $status = curl_getinfo($request, CURLINFO_RESPONSE_CODE);
             if ($body === false || $status < 200 || $status >= 300) {
                 throw new RuntimeException('Supabase request failed (HTTP ' . $status . ').');
+            }
+            if ($body === '' || $body === 'null') {
+                return [];
             }
             $rows = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
             if (!is_array($rows)) {

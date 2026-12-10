@@ -13,11 +13,16 @@ create table public.booths (
     unique (branch_id, code),
     unique (id, branch_id)
 );
+create table public.employee_accounts (
+    user_id uuid primary key references auth.users,
+    locked boolean not null default false
+);
 create table public.branch_memberships (
     user_id uuid not null references auth.users,
     branch_id uuid not null references public.branches,
     role text not null check (role in ('owner','manager','staff','technician','media')),
     photo_support boolean not null default false,
+    locked boolean not null default false,
     check (not photo_support or role in ('owner','manager','staff')),
     primary key (user_id, branch_id)
 );
@@ -251,7 +256,7 @@ from public.photo_collections c join public.media_files m on m.collection_id = c
 do $$
 declare t text;
 begin
-    foreach t in array array['branches','booths','branch_memberships','packages','service_orders','payment_attempts',
+    foreach t in array array['branches','booths','employee_accounts','branch_memberships','packages','service_orders','payment_attempts',
         'photo_sessions','photo_collections','media_files','download_links','print_jobs','audit_logs',
         'media_assets','inventory_items','stock_movements','staff_shifts','attendance','payroll_entries','shift_closures','booth_incidents'] loop
         execute format('alter table public.%I enable row level security', t);

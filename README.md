@@ -2,6 +2,24 @@
 
 Bản UI bằng **PHP thuần + HTML/CSS + JavaScript ES Modules**, chưa dùng cơ sở dữ liệu. Gồm giao diện máy Photobooth, trang nhận ảnh và website quản lý hai cơ sở.
 
+## Kích hoạt Database và Auth trên project PhotoRain mới
+
+1. Trong Dashboard, chọn project phát triển PhotoRain → SQL Editor → New query. Chạy toàn bộ `database/schema.sql` một lần trên DB mới. Sau khi thành công, chạy `database/rls.sql` rồi `database/seed.sql` trong hai truy vấn riêng. Seed tạo cơ sở DEMO dùng cho nghiệm thu. Nếu có lỗi, dừng tại tệp đó và ghi lại mã lỗi.
+2. Trong Authentication, bật phương thức Email/password và tắt **Allow new users to sign up** cho hệ thống nội bộ. Vào Users → Add user → Create new user để tạo tài khoản chủ thử nghiệm có email đã xác nhận. Sao chép User UID của tài khoản.
+3. Trong SQL Editor, thay placeholder bên dưới bằng UID vừa tạo và chạy. Kết quả phải trả về đúng một dòng.
+
+~~~sql
+insert into public.branch_memberships(user_id,branch_id,role)
+select 'THAY_BANG_USER_UID'::uuid,id,'owner' from public.branches where code='DEMO'
+returning branch_id,role;
+~~~
+
+4. Tại thư mục gốc PhotoRain, sao chép `.env.example` thành `.env`. Tự điền `SUPABASE_URL` bằng Project URL ở Connect và `SUPABASE_PUBLISHABLE_KEY` bằng publishable key trong Settings → API Keys. Giữ `PHOTORAIN_MODE=auth`. PHP ưu tiên biến môi trường của tiến trình trước giá trị trong tệp. Trên XAMPP cần PHP cURL và CA bundle tin cậy. Dùng HTTPS khi truy cập ngoài localhost.
+5. Mở `/photobooth/public/admin.php`, đăng nhập bằng tài khoản chủ và chọn cơ sở. Tạo danh tính nhân viên trong Authentication → Users tương tự bước 2, rồi nhập email và chọn vai trò trong **Quản lý tài khoản nhân viên**. Mỗi cơ sở có phân công riêng. Người có quyền chủ ở tất cả cơ sở của nhân viên có thể khóa toàn hệ thống. Muốn đồng thời cấm đăng nhập ở nhà cung cấp Auth, dùng chức năng ban trong Dashboard.
+6. Nghiệm thu bằng hai trình duyệt. Đăng nhập Staff ở trình duyệt thứ hai, xác nhận bị từ chối khi mở Admin hoặc chọn cơ sở chưa được phân công. Tại trình duyệt chủ, khóa nhân viên rồi tải lại phiên Staff đang mở. Xác nhận mất quyền, mở khóa và kiểm tra lại. Đăng xuất và mở lại URL nội bộ để xác nhận quay về đăng nhập. Chỉ chia sẻ kết quả hoặc mã lỗi.
+
+Ở chế độ Auth, hai trang nội bộ phục vụ đăng nhập, chọn cơ sở và quản trị quyền. Để xem lại toàn bộ UI nghiệp vụ mẫu, đặt `PHOTORAIN_MODE=demo` trong môi trường thử nghiệm riêng trên localhost. Kiosk và Gallery tiếp tục dùng luồng nền tảng. [Hướng dẫn khóa API Supabase](https://supabase.com/docs/guides/getting-started/api-keys)
+
 ## Chạy với XAMPP
 
 Đặt dự án tại `C:\xampp\htdocs\photobooth` và bật Apache trong XAMPP. Apache trên máy hiện tại nghe cổng 80:

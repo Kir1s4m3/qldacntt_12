@@ -1,4 +1,5 @@
 -- Synthetic development catalogue only. No customer data, accounts, tokens or credentials.
+-- Assign the first owner to an actual auth.users id manually (see README).
 begin;
 insert into public.branches (code, name) values ('DEMO','Cơ sở thử nghiệm') on conflict (code) do nothing;
 insert into public.booths (branch_id, code) select id, 'K02' from public.branches where code = 'DEMO'

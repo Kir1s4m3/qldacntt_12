@@ -11,7 +11,7 @@ async function run() {
     try {
         await db.exec(`
             create role anon; create role authenticated;
-            create schema auth; create table auth.users (id uuid primary key);
+            create schema auth; create table auth.users (id uuid primary key, email text unique);
             create function auth.uid() returns uuid language sql as
             'select current_setting(''request.jwt.claim.sub'', true)::uuid';
             grant usage on schema auth to authenticated;
@@ -75,6 +75,34 @@ async function run() {
         assert.equal((await one('select count(*) from booths')).count, 1);
         assert.equal((await one('select code from branches')).code, 'DEMO');
         await assert.rejects(db.exec('update branch_memberships set photo_support=true'), {code:'42501'});
+        const assign = "select manage_branch_account((select id from branches limit 1),'fixture@example.invalid','media',false)";
+        await assert.rejects(db.exec(assign), {code:'42501'});
+        await db.exec("reset role; update branch_memberships set role='owner'; insert into auth.users values ('00000000-0000-4000-8000-000000000002','fixture@example.invalid'); set role authenticated");
+        await db.exec(assign);
+        assert.equal((await one("select count(*) from branch_accounts((select id from branches limit 1))")).count, 2);
+        await db.exec("select set_employee_lock('fixture@example.invalid',true)");
+        await db.exec("reset role; set request.jwt.claim.sub='00000000-0000-4000-8000-000000000002'; set role authenticated");
+        assert.equal((await one('select count(*) from branches')).count, 0);
+        await db.exec("reset role; set request.jwt.claim.sub='00000000-0000-4000-8000-000000000001'; set role authenticated; select set_employee_lock('fixture@example.invalid',false)");
+        await db.exec(`reset role;
+            insert into media_assets(branch_id,name,asset_kind,bucket,object_path)
+            select id,'Fixture','frame','catalogue',code from branches;
+            insert into booth_incidents(booth_id,opened_by,summary)
+            select id,'00000000-0000-4000-8000-000000000001','Fixture' from booths;
+            set request.jwt.claim.sub='00000000-0000-4000-8000-000000000002'`);
+        for (const [role, media, incidents] of [
+            ['staff',0,0], ['technician',0,1], ['media',1,0], ['manager',1,1], ['owner',1,1]
+        ]) {
+            await db.query("update branch_memberships set role=$1 where user_id=auth.uid()", [role]);
+            await db.exec('set role authenticated');
+            assert.equal((await one('select count(*) from media_assets')).count,media);
+            assert.equal((await one('select count(*) from booth_incidents')).count,incidents);
+            await db.exec('reset role');
+        }
+        await db.exec("update branch_memberships set role='media' where user_id=auth.uid(); set request.jwt.claim.sub='00000000-0000-4000-8000-000000000001'");
+        await db.exec("reset role; insert into employee_accounts select user_id,true from branch_memberships where role='owner'; set role authenticated");
+        assert.equal((await one('select count(*) from branches')).count, 0);
+        await assert.rejects(db.exec(assign), {code:'42501'});
         for (const role of ['authenticated','anon']) {
             await db.exec('reset role; set role ' + role);
             await assert.rejects(db.query('select * from media_files'), {code:'42501'});
