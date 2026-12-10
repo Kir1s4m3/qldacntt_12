@@ -6,13 +6,16 @@ $steps = [
     ['camera', 'Camera'], ['frame', 'Khung ảnh'], ['copies', 'Bản in'],
     ['qr', 'Thanh toán'], ['camera', 'Chụp ảnh'], ['spark', 'Trang trí'], ['print', 'Nhận ảnh'],
 ];
+$isAuthMode = ($kioskSettings['mode'] ?? 'demo') === 'auth';
+$displayBranch = $branchLabel ?? $config['branch'];
+$displayBooth = $boothLabel ?? $config['booth'];
 require __DIR__ . '/partials/head.php';
 ?>
 <header class="kiosk-header">
     <?php require __DIR__ . '/partials/brand.php'; ?>
     <div class="booth-location">
-        <span class="status-dot"></span><?= e($config['branch']) ?>
-        <span class="separator">/</span><?= e($config['booth']) ?>
+        <span class="status-dot"></span><?= e($displayBranch) ?>
+        <span class="separator">/</span><?= e($displayBooth) ?>
     </div>
     <button class="button button-quiet" id="help-button">
         <?= icon('help') ?> Cần hỗ trợ?
@@ -37,7 +40,11 @@ require __DIR__ . '/partials/head.php';
 </main>
 <footer class="site-footer">
     <span><?= e($config['tagline']) ?></span>
-    <span class="demo-label">Bản trải nghiệm · thanh toán & in ảnh mô phỏng</span>
+    <?php if ($isAuthMode): ?>
+        <span class="demo-label">VNPay Sandbox · Lưu trữ Supabase Storage (private)</span>
+    <?php else: ?>
+        <span class="demo-label">Bản trải nghiệm · thanh toán & in ảnh mô phỏng</span>
+    <?php endif ?>
     <a href="admin.php">Khu vực quản lý</a>
 </footer>
 <dialog id="help-dialog">
@@ -45,16 +52,22 @@ require __DIR__ . '/partials/head.php';
         <span class="eyebrow">CHÚNG MÌNH Ở ĐÂY</span>
         <h2>Bạn cần một chút hỗ trợ?</h2>
         <p>Vui lòng liên hệ nhân viên trực ca tại quầy.
-            Cho nhân viên biết bạn đang dùng <?= e($config['booth']) ?>.</p>
-        <p class="muted">Đây là bản UI thử nghiệm. Mã thanh toán chưa kết nối ngân hàng.</p>
+            Cho nhân viên biết bạn đang dùng <?= e($displayBooth) ?> (<?= e($displayBranch) ?>).</p>
+        <?php if ($isAuthMode): ?>
+            <p class="muted">Nếu bạn đã thanh toán hoặc chưa nhận được ảnh, hãy cung cấp mã đơn hàng hoặc mã giao dịch VNPay cho nhân viên kiểm tra.</p>
+        <?php else: ?>
+            <p class="muted">Đây là bản UI thử nghiệm. Mã thanh toán chưa kết nối ngân hàng.</p>
+        <?php endif ?>
         <button class="button button-primary" data-close-dialog>Đã hiểu</button>
     </div>
 </dialog>
 <div id="toast" class="toast" role="status" hidden></div>
 <!-- Truyền cấu hình PHP sang JS qua JSON đã escape, không ghép mã JavaScript. -->
-<script id="app-config" type="application/json"><?= json_data($config) ?></script>
+<script id="app-config" type="application/json"><?= json_data($kioskSettings) ?></script>
 <script src="assets/vendor/qrcode.js" defer></script>
 <script type="module" src="assets/js/kiosk.js"></script>
-<?php require __DIR__ . '/partials/interface-switcher.php'; ?>
+<?php if (!$isAuthMode): ?>
+    <?php require __DIR__ . '/partials/interface-switcher.php'; ?>
+<?php endif ?>
 </body>
 </html>

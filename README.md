@@ -1,133 +1,232 @@
-# Photo Rain — giao diện hệ thống Photobooth
+# Photo Rain — Hệ thống quản lý cửa hàng Photobooth
 
-Bản UI bằng **PHP thuần + HTML/CSS + JavaScript ES Modules**, chưa dùng cơ sở dữ liệu. Gồm giao diện máy Photobooth, trang nhận ảnh và website quản lý hai cơ sở.
+Ứng dụng viết bằng **PHP thuần (MVC) + HTML/CSS/JavaScript ES Modules**, kết nối **Supabase PostgreSQL / Auth / Private Storage** và **VNPay Sandbox** (Phase 5).
 
-## Chạy với XAMPP
+## Trạng thái các giai đoạn
 
-Đặt dự án tại `C:\xampp\htdocs\photobooth` và bật Apache trong XAMPP. Apache trên máy hiện tại nghe cổng 80:
+- **Phase 1:** Kiến trúc MVC, bảo vệ `.htaccess`, UI mẫu (`PHOTORAIN_MODE=demo`, chỉ cho phép truy cập localhost trực tiếp).
+- **Phase 2:** Supabase Auth, PHP Session, CSRF, RBAC 5 vai trò theo cơ sở, RLS và khóa tài khoản.
+- **Phase 3:** Danh mục dịch vụ & giá từ backend, snapshot đơn hàng, định danh Kiosk bằng token `HttpOnly`, thanh toán VNPay Sandbox (HMAC-SHA512, IPN, Return URL chỉ đọc) và cấp lượt chụp nguyên tử.
+- **Phase 4:** Chụp ảnh webcam thật trên Kiosk (`auth`), lưu tạm IndexedDB và đồng bộ phục hồi từng vị trí (`5/5` hoặc `1/1`) lên bucket private `customer-photos`, tạo link Gallery token hash + Signed URL ngắn hạn (hạn 7 ngày), màn hình Tra cứu ảnh khách & cấp lại QR có `audit_logs` trong Admin/Staff và script CLI dọn ảnh hết hạn.
+- **Phase 5:** Quản lý cơ sở/phòng/thiết bị (`booth_devices`, `device_maintenance_logs`), kiểm tra sẵn sàng đồng nhất (`_evaluate_booth_readiness`), quy trình sự cố UC04 (`booth_incidents`), phân tách danh mục kho chung (`owner`) và tồn cơ sở (`branch_inventories`, `stock_movements` bất biến + ràng buộc dấu/idempotency theo cơ sở, `accessory_units`), xác nhận in `printed`/`partial`/`failed` & trừ giấy một lần (`print_jobs`), kho tư liệu private `media-library` với xóa 2 pha (`storage_cleanup_jobs`, `MediaAssetController`, `public/api/media/download.php`), khóa upload đồng thời Phase 4 (`x-upsert: false` + `pending_sha256`).
+- **Phase 6** bổ sung phân ca, hồ sơ nhân viên, vào/ra ca và xét duyệt lương/KPI.
+- **Phase 7** bổ sung báo cáo giao dịch đã thanh toán, đối chiếu thực thu và chốt ca theo cơ sở.
 
-- Máy Photobooth: [http://localhost/photobooth/](http://localhost/photobooth/)
+### Nâng cấp cơ sở dữ liệu đã chạy Phase 5
+
+Trên project phát triển đã chạy đến migration 005, mở SQL Editor. Chạy toàn bộ [006_phase6_workforce.sql](database/migrations/006_phase6_workforce.sql) một lần, sau đó chạy [007_phase7_finance.sql](database/migrations/007_phase7_finance.sql) một lần. Mỗi migration chạy trong một transaction.
+
+Đăng nhập Admin/Staff ở chế độ auth. Trong **Ca làm & tiền lương**, quản lý phân ca và gán chính sách hiệu lực cho nhân viên. Nhân viên vào/ra ca bằng phiên cá nhân. Hệ thống tính giờ công theo ca có ngày bắt đầu trong kỳ, làm tròn đến 0,01 giờ. Mỗi kỳ nhận một khoản cố định, cộng giờ thực tế nhân đơn giá và tiền thưởng nếu đạt tiêu chí. Chọn kỳ đã kết thúc và nằm trong cùng một chính sách. Chủ cửa hàng duyệt hoặc trả lại để quản lý tính lại.
+
+Trong **Đối soát & chốt ca**, chọn cơ sở và khoảng giờ Việt Nam, xem tổng theo máy, đối chiếu các giao dịch rồi nhập thực thu. Khi có chênh lệch, nhập lý do trước khi xác nhận. Nhân viên trực ca chọn đúng mốc bắt đầu và kết thúc của ca đã được phân. Báo cáo tính toàn bộ giao dịch trong khoảng đã chọn, danh sách chi tiết hiển thị tối đa 100 giao dịch mới nhất.
+
+Xem chi tiết tại [docs/PLAN.md](docs/PLAN.md) và [docs/PROGRESS.md](docs/PROGRESS.md).
+
+---
+
+## Cài đặt & Áp dụng Phase 3 trên Supabase đang hoạt động
+
+> **Quan trọng:** Không chạy lại `database/schema.sql` trên cơ sở dữ liệu đã khởi tạo ở Phase 2.
+
+1. **Chạy Migration Phase 3 trên Supabase:**
+   - Mở Supabase Dashboard → **SQL Editor → New query**.
+   - Dán và chạy toàn bộ tệp `database/migrations/001_phase3_services_payments.sql`.
+   - Tệp này bổ sung `camera_filters`, `package_prices`, `kiosk_tokens`, `payment_anomalies`, mở rộng `booths`, `packages`, `service_orders`, `payment_attempts`, `photo_sessions`, và thiết lập RLS/RPC mới mà không xóa tài khoản hay dữ liệu hiện có.
+
+2. **Cập nhật `.env` cục bộ (tham khảo `.env.example`):**
+   - Mở Supabase → **Settings → API Keys**, sao chép **Secret key (`sb_secret_...`)** và điền vào `SUPABASE_SECRET_KEY=` trong `.env`.
+   - Khóa này chỉ được sử dụng phía máy chủ PHP trong `SupabaseServiceClient` cho các RPC Kiosk và VNPay IPN; không gửi tới trình duyệt và không dùng cho luồng đăng nhập nhân viên.
+   - Đảm bảo `PHOTORAIN_MODE=auth` khi vận hành/kiểm thử kết nối thật. (Trên `localhost`, có thể đặt tạm `PHOTORAIN_MODE=demo` nếu chỉ muốn xem lại dữ liệu mẫu Phase 1.)
+
+3. **Ghép đôi Kiosk (`public/index.php`):**
+   - Đăng nhập `admin.php` bằng tài khoản Owner (hoặc Manager).
+   - Vào mục **Phòng & máy chụp** → nhấn **Cấp mã Kiosk** cho máy cần dùng (ví dụ `Máy chụp K02`).
+   - Sao chép mã 64 ký tự hiển thị một lần, mở `public/index.php`, dán mã để kích hoạt. Hệ thống lưu token trong cookie `HttpOnly` (`photorain_kiosk`) và chỉ lưu bản băm SHA-256 trên DB.
+
+---
+
+## Cài đặt & Áp dụng Phase 4 trên Supabase đang hoạt động
+
+> **Quan trọng:** Không chạy lại `database/schema.sql` hay `001_phase3_services_payments.sql` trên cơ sở dữ liệu đã hoạt động.
+
+1. **Chạy Migration Phase 4 trên Supabase:**
+   - Mở Supabase Dashboard → **SQL Editor → New query**.
+   - Dán và chạy toàn bộ tệp `database/migrations/002_phase4_photo_storage.sql`, sau đó chạy tiếp tệp `database/migrations/003_phase4_hardening.sql` *(không cần reset database nếu đã chạy `002`)*.
+   - Hai migration giữ nguyên tài khoản Auth, đơn hàng và dữ liệu hiện có; bổ sung trạng thái `syncing`, `photo_support`, `audit_logs` mở rộng, các RPC Storage/Gallery/Tra cứu ảnh/Cleanup và bộ khóa bảo vệ chống upload đè ảnh đã bàn giao / chống upload sau hết hạn / phục hồi QR mất phản hồi.
+
+2. **Kiểm tra Bucket `customer-photos` trên Supabase Storage:**
+   - Mở Supabase Dashboard → **Storage**, đảm bảo bucket `customer-photos` đang ở chế độ **Private**. Mọi ảnh đều đi qua Signed URL ngắn hạn do backend tạo từ `SUPABASE_SECRET_KEY`.
+
+3. **Kiểm tra `APP_URL` và an toàn Tunnel (Ngrok / Cloudflare):**
+   - Khai báo `APP_URL=https://<domain-tunnel-cua-ban>` trong `.env` (không hardcode domain vào mã nguồn) để QR Gallery trỏ đúng tới điện thoại.
+   - Chế độ `PHOTORAIN_MODE=demo` tự động bị chặn khi request đi qua reverse proxy hoặc Ngrok (`ServerSettings::isDirectLocalRequest()`).
+
+4. **Dọn ảnh hết hạn (> 7 ngày) bằng CLI an toàn:**
+   ```powershell
+   # Xem danh sách hết hạn (mặc định --dry-run, không xóa dữ liệu)
+   & C:\xampp\php\php.exe scripts/cleanup-expired-photos.php --dry-run
+
+   # Thực thi xóa object hết hạn trong Storage và đánh dấu DB
+   & C:\xampp\php\php.exe scripts/cleanup-expired-photos.php --execute
+   ```
+
+### Lên lịch dọn ảnh hết hạn tự động
+
+> **Cảnh báo an toàn:** Hệ thống **chưa tự kích hoạt** tác vụ xóa ảnh thật. Luôn chạy thử `--dry-run` và kiểm tra log trước khi bật `--execute` trên dữ liệu thật.
+
+1. **Môi trường phát triển Windows (Task Scheduler trên XAMPP):**
+   - Cách nhanh qua PowerShell (mở quyền Administrator để tạo tác vụ chạy hàng ngày lúc `03:00` với `--dry-run` trước):
+     ```powershell
+     schtasks /Create /TN "PhotoRain_Cleanup_Expired_Photos" /TR "C:\xampp\php\php.exe C:\xampp\htdocs\photobooth\scripts\cleanup-expired-photos.php --dry-run" /SC DAILY /ST 03:00 /F
+     ```
+   - Hoặc cấu hình qua giao diện **Task Scheduler → Create Basic Task**:
+     - **Trigger:** Daily, `03:00` (giờ thấp điểm cửa hàng).
+     - **Program/script:** `C:\xampp\php\php.exe`
+     - **Add arguments:** `C:\xampp\htdocs\photobooth\scripts\cleanup-expired-photos.php --dry-run`
+     - **Start in:** `C:\xampp\htdocs\photobooth`
+   - Khi sẵn sàng dọn ảnh hết hạn thật ở môi trường vận hành, đổi `--dry-run` thành `--execute`.
+
+2. **Môi trường deploy Linux (Cron):**
+   - Mở `crontab -e`, dùng `flock` chống chạy chồng chéo và ghi log ra ngoài thư mục `public/`:
+     ```cron
+     # Chạy thử mỗi ngày lúc 03:15; khi vận hành thật đổi --dry-run thành --execute
+     15 3 * * * /usr/bin/flock -n /var/lock/photorain-cleanup.lock /usr/bin/php /var/www/photobooth/scripts/cleanup-expired-photos.php --dry-run >> /var/log/photorain-cleanup.log 2>&1
+     ```
+
+---
+
+## Cài đặt & Áp dụng Phase 5 trên Supabase đang hoạt động
+
+> **Quan trọng:** Không chạy lại `database/schema.sql`, `001`, `002` hoặc `003` trên cơ sở dữ liệu đã hoạt động.
+
+1. **Chạy Migration Phase 5 trên Supabase:**
+   - Mở Supabase Dashboard → **SQL Editor → New query**.
+   - Dán và chạy toàn bộ tệp `database/migrations/004_phase5_operations.sql` (nếu chưa chạy), sau đó chạy tiếp tệp `database/migrations/005_phase5_hardening.sql` *(chạy nối tiếp trên DB đã áp dụng `004`, không reset database)*.
+   - Hai migration này bổ sung `booth_devices`, `device_maintenance_logs`, `branch_inventories`, `accessory_units`, `media_folders`, `storage_cleanup_jobs`, `operational_audit_logs`, trigger bảo vệ `stock_movements` bất biến, cập nhật UC04 trên `booth_incidents`, kiểm soát dấu/idempotency kho, tách quyền danh mục dùng chung (`owner`) khỏi cấu hình cơ sở (`owner`/`manager`), xác nhận in `printed`/`partial`/`failed` trừ giấy một lần trên `print_jobs`, kiểm tra sẵn sàng đồng nhất `_evaluate_booth_readiness()`, khóa `pending_sha256` chống ghi đè đồng thời Phase 4 và các RPC vận hành RBAC.
+
+2. **Tạo & kiểm tra Bucket `media-library` trên Supabase Storage:**
+   - Mở Supabase Dashboard → **Storage → New bucket**.
+   - Tạo bucket tên chính xác `media-library` với chế độ **Private** (tắt Public bucket; không trộn vào `customer-photos`).
+   - Migration `004_phase5_operations.sql` cũng đồng thời đảm bảo bản ghi bucket private và policy hạn chế truy cập trực tiếp.
+
+3. **Kiểm tra `.htaccess` và điểm cuối tải tư liệu:**
+   - Toàn bộ tải xuống tư liệu Media đi qua `public/api/media/download.php` (đã mở trong `.htaccess`), kiểm tra phiên PHP + quyền cơ sở và tạo Signed URL ngắn hạn phía máy chủ.
+
+---
+
+## Cấu hình VNPay Sandbox & Public Endpoint an toàn
+
+### 1. Đăng ký và lấy thông tin VNPay Sandbox
+1. Đăng ký tài khoản **Merchant Sandbox** trên cổng phát triển VNPay.
+2. Lấy `vnp_TmnCode` và `vnp_HashSecret` từ email hoặc trang quản trị Sandbox.
+3. Điền vào `.env` (không đưa lên Git, không chia sẻ vào khung chat):
+   ```env
+   APP_URL=https://<domain-tunnel-cua-ban>
+   VNPAY_TMN_CODE=<ma_tmn_sandbox>
+   VNPAY_HASH_SECRET=<chuoi_bi_mat_sandbox>
+   VNPAY_PAY_URL=https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
+   VNPAY_RETURN_URL=https://<domain-tunnel-cua-ban>/payment-return.php
+   VNPAY_IPN_URL=https://<domain-tunnel-cua-ban>/api/payment/vnpay-ipn.php
+   VNPAY_EXPIRE_MINUTES=15
+   ```
+4. Trong cấu hình **IPN URL** trên cổng VNPay Sandbox, khai báo đúng:
+   `https://<domain-tunnel-cua-ban>/api/payment/vnpay-ipn.php`
+
+### 2. Công khai localhost bằng Cloudflare Tunnel (chỉ mở `public/`)
+> **Tuyệt đối không** public cổng 80 của XAMPP để tránh lộ `phpMyAdmin` hoặc các thư mục khác trong `htdocs`.
+
+1. Chạy máy chủ PHP riêng chỉ trỏ document root vào `public/`:
+   ```powershell
+   & C:\xampp\php\php.exe -S 127.0.0.1:8088 -t public
+   ```
+   (Hoặc chạy `.\start-local.ps1`).
+2. Khi sẵn sàng kiểm thử VNPay Sandbox, chạy Cloudflare Quick Tunnel trỏ duy nhất vào cổng `8088`:
+   ```powershell
+   cloudflared tunnel --url http://127.0.0.1:8088
+   ```
+3. Lấy URL `https://*.trycloudflare.com` gắn vào `APP_URL`, `VNPAY_RETURN_URL`, `VNPAY_IPN_URL` trong `.env` và cập nhật lại IPN URL trên cổng VNPay Sandbox. `ServerSettings::isHttpsRequest()` đã hỗ trợ `X-Forwarded-Proto: https` từ loopback proxy để bảo vệ cookie phiên.
+
+---
+
+## Chạy với XAMPP cục bộ
+
+- Máy Photobooth: [http://localhost/photobooth/public/](http://localhost/photobooth/public/)
 - Trang nhận ảnh: [http://localhost/photobooth/public/gallery.php](http://localhost/photobooth/public/gallery.php)
 - Quản lý: [http://localhost/photobooth/public/admin.php](http://localhost/photobooth/public/admin.php)
 - Nhân viên: [http://localhost/photobooth/public/staff.php](http://localhost/photobooth/public/staff.php)
 
-`index.php` ở thư mục gốc chuyển sang `public/index.php`.
+`.htaccess` ở thư mục gốc chặn truy cập trực tiếp vào `.env*`, `app/`, `config/`, `database/`, `docs/`, `scripts/`, `tests/` (trả `403`) và chỉ mở các trang `public/*.php`, `public/api/kiosk/*.php`, `public/api/gallery/*.php`, `public/api/media/download.php`, `public/api/payment/vnpay-ipn.php` và `public/assets/*`.
 
-## Chạy bằng máy chủ PHP riêng
+---
 
-Mở PowerShell trong thư mục `photobooth` và chạy:
+## Kiểm thử tự động (Cục bộ — Không kết nối dịch vụ thật)
 
+### Kiểm thử Phase 5
 ```powershell
-& C:\xampp\php\php.exe -S 127.0.0.1:8088 -t public
-```
+# 1. Unit test MediaAssetValidator, SupabaseStorageClient (x-upsert: false & media-library)
+& C:\xampp\php\php.exe tests/phase5-unit.php
 
-Hoặc chạy script hỗ trợ:
+# 2. Kiểm thử Database migration 004 (PGlite 0.6.3 tuần tự, kế thừa 001 + 002 + 003)
+$env:PGLITE_MODULE = "$env:TEMP\photorain-pglite\node_modules\@electric-sql\pglite"
+node tests/phase5-db.cjs
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\start-local.ps1
-```
+# 3. Kiểm thử HTTP mô phỏng 2 PHP worker song song (khóa xuất kho đồng thời, xung đột upload Phase 4, UC04, Media, RBAC)
+$env:PHP_BIN = 'C:\xampp\php\php.exe'
+node tests/phase5-http.cjs
 
-Khi chạy lệnh trên, máy chủ PHP riêng mở tại `http://127.0.0.1:8088/`. Các trang phụ dùng đường dẫn `/gallery.php`, `/admin.php` và `/staff.php` trên cùng địa chỉ này.
-
-Giữ terminal chạy máy chủ; nhấn **Ctrl+C** để dừng. Nếu cổng 8088 đã được sử dụng, dùng `-Port 8089` với script hoặc đổi cổng trong lệnh PHP.
-
-Không cần Node.js, npm, Composer hay MySQL để chạy website. PHP 8.0 trở lên có thể chạy bản UI; máy hiện tại đã được kiểm tra với PHP 8.0.30. Bản phát hành thực tế cần dùng phiên bản PHP còn được hỗ trợ tại thời điểm triển khai.
-
-## Cấu trúc và cách đọc mã
-
-```text
-photobooth/
-├── index.php               Chuyển vào public như dự án grocery
-├── app/
-│   ├── bootstrap.php        Nạp cấu hình và helper
-│   ├── controllers/         Điều phối bốn trang hiện có
-│   ├── data/                Dữ liệu demo cho giao diện
-│   └── views/               Giao diện và partial dùng chung
-├── config/config.php        Thương hiệu, camera, khung và giá mẫu
-├── core/helpers.php         Escape HTML, JSON và icon giao diện
-├── public/
-│   ├── index.php            Máy Photobooth
-│   ├── gallery.php          Trang nhận ảnh
-│   ├── admin.php            Trang quản lý
-│   ├── staff.php            Trang nhân viên
-│   └── assets/              CSS, JavaScript, ảnh và thư viện QR
-├── tests/                   Kiểm thử trình duyệt tùy chọn
-└── start-local.ps1          Chạy máy chủ PHP cục bộ
-```
-
-Để tìm hiểu theo thứ tự: `public/index.php` → `app/bootstrap.php` → `app/controllers/KioskController.php` → `app/views/kiosk.php` → `public/assets/js/kiosk.js`. Đổi màu chung trong `public/assets/css/base.css`. Sửa tên, giá và danh mục khung trong `config/config.php`. Khi dùng máy chủ PHP riêng, `public/` là web root. Chưa có cơ sở dữ liệu nên chưa tạo thư mục `database` hay `app/models`. Các cấu hình giá, màu, số bản in và tên cơ sở hiện là giả định cho bản UI, cần xác nhận trước khi triển khai thật.
-
-## Chức năng của bản đầu
-
-### Máy Photobooth
-
-Chọn camera/sắc ảnh → chọn khung → số bản in → QR thanh toán mẫu → chụp 4 ảnh → đổi màu khung và lời nhắn → xuất ảnh PNG và trang nhận ảnh. Giá cập nhật theo khung và số bản in. Hai bản in đầu đã được tính trong giá mẫu; tối đa tám bản.
-
-- QR thanh toán chỉ chứa chuỗi minh họa, **không phải mã chuyển khoản ngân hàng**.
-- Nút “Mô phỏng thành công” mở lượt; nút “Thử lỗi” giữ nguyên màn hình thanh toán.
-- Mặc định chụp từ ảnh minh họa; nút “Dùng webcam của tôi” xin quyền camera từ trình duyệt. Webcam chỉ hoạt động trên localhost hoặc HTTPS được trình duyệt cho phép.
-- Ghép ảnh bằng canvas và tải PNG là thao tác thật tại trình duyệt. Không gửi ảnh lên máy chủ.
-- Chưa tích hợp máy ảnh chuyên dụng, driver máy in, thanh toán thực hoặc lựa chọn/chỉnh sửa từng ảnh nâng cao.
-- “Classic / Monochrome / Warm film” là ba sắc ảnh mẫu, chưa ánh xạ thiết bị camera trong video.
-
-### Trang nhận ảnh
-
-Hiển thị ảnh vừa chụp khi mở trong **cùng tab/phiên trình duyệt**. Nếu chưa chụp, hiển thị ảnh mẫu. Có các trạng thái UI sẵn sàng, đang đồng bộ và hết hạn để xem thử. Các trạng thái này chưa gắn với cơ chế hết hạn trên máy chủ.
-
-QR nhận ảnh của bản local trỏ đến trang local; chưa dùng để chuyển bộ ảnh sang điện thoại khác. Muốn khách quét trên thiết bị khác cần backend lưu ảnh và liên kết tải riêng có thời hạn. Bản UI không tự áp đặt thời gian lưu ảnh khách hàng.
-
-### Quản lý nội bộ
-
-- Tổng quan: doanh thu và cảnh báo suy ra từ dữ liệu mẫu ngày 07/10/2026.
-- Ảnh và tư liệu: lọc, tìm kiếm, xem và tải ảnh mẫu.
-- Phòng/máy: sửa tình trạng hoạt động, giấy và mực còn lại.
-- Vật tư/phụ kiện: thêm, sửa danh mục; nhập, xuất; không cho xuất quá tồn; kiểm kê và lịch sử thay đổi trong phiên.
-- Ca làm: xếp ca, phát hiện trùng giờ của cùng nhân viên trên cả hai cơ sở; nhập giờ vào/ra mẫu. Chưa hỗ trợ ca qua đêm.
-- Lương: chỉnh các thành phần, tính tổng, duyệt, xuất CSV. Công thức mẫu là lương cứng + giờ công × đơn giá + KPI; chưa tự tổng hợp từ chấm công.
-- Báo cáo: lọc ngày, cơ sở, máy; chỉ tính giao dịch thành công; xuất CSV; kiểm tra số liệu trước khi chốt ca; ngăn chốt khoảng giờ trùng.
-- Tài khoản: thêm, sửa vai trò, mô phỏng khóa/mở khóa; kiểm tra email trùng.
-
-Thay đổi quản lý được giữ trong **sessionStorage**, chưa lưu bền vững. Có nút đặt lại dữ liệu mẫu. Dữ liệu giao dịch quản lý chưa được tạo tự động từ lượt chụp demo. Toàn bộ khu vực quản lý đang ở góc nhìn chủ cửa hàng; chưa có đăng nhập thật hoặc các trang tự phục vụ riêng cho từng nhân viên.
-
-## Hướng mở rộng backend và cơ sở dữ liệu
-
-1. Chốt các màn hình, giá, quy tắc lượt chụp, quy tắc lương và ma trận quyền.
-2. Thêm repository PHP để truy cập cơ sở dữ liệu bằng PDO; giữ các file view và CSS độc lập. Dữ liệu mẫu hiện tập trung trong một file để dễ thay thế.
-3. Thêm controller/endpoint cho từng nghiệp vụ; chuyển thao tác trong các module quản lý sang gọi API. `public/assets/js/admin/store.js` là điểm tiếp nhận dữ liệu UI, không chứa thông tin kết nối DB.
-4. Thêm đăng nhập, session máy chủ, CSRF và kiểm tra quyền tại **mọi endpoint**. Các vai trò hiển thị trên UI chưa phải cơ chế bảo mật.
-5. Giá và trạng thái thanh toán phải được xác nhận phía máy chủ; callback thanh toán cần chống xử lý trùng, mỗi giao dịch hợp lệ chỉ mở một lượt.
-6. Tách dữ liệu lượt chụp, thanh toán, ảnh, máy, cơ sở, vật tư, ca làm, chấm công, bảng lương và tài khoản. Khi lưu giao dịch thật, dùng ID nhân sự thay cho tên để liên kết.
-7. Lưu ảnh riêng tư phía máy chủ, tạo liên kết tải theo từng lượt chụp, bổ sung chính sách lưu/xóa ảnh và dịch vụ in.
-
-Các kiểm tra phía JavaScript hiện phục vụ trải nghiệm UI. Khi có backend, phải thực hiện lại kiểm tra ở PHP và thêm ràng buộc dữ liệu tương ứng. Không sử dụng bản demo này như một hệ thống quản lý đã có bảo mật.
-
-## Kiểm thử
-
-Bản đầu đã được kiểm tra cú pháp PHP và chạy luồng end-to-end trên Edge/Chromium. `tests/ui-smoke.cjs` kiểm tra tính giá, chặn chụp trước thanh toán, xuất PNG, trang ảnh, tồn kho, ca trùng, lương, tài khoản, chốt ca, bộ lọc và layout 390px.
-
-Chỉ cần Node.js và Playwright nếu muốn chạy lại kiểm thử tự động (website không cần chúng):
-
-```powershell
+# 4. Kiểm thử E2E Playwright (Owner quản lý máy/kho/UC04/Media, cô lập vai trò Media, responsive 390px)
+$env:PHP_BIN = 'C:\xampp\php\php.exe'
 $env:PLAYWRIGHT_MODULE = 'đường-dẫn-tới-node_modules\playwright'
-$env:TEST_BASE_URL = 'http://localhost/photobooth/public'
-node tests/ui-smoke.cjs
-node tests/staff-smoke.cjs
+node tests/phase5-browser.cjs
 ```
 
-Apache phải đang chạy tại `http://localhost/photobooth/`. `TEST_BASE_URL` trỏ thẳng vào `public/` vì các bài test ghép thêm `/admin.php`, `/staff.php` và các trang khác. Có thể đặt `BROWSER_CHANNEL` để đổi trình duyệt cho `tests/ui-smoke.cjs`. Ảnh kiểm tra được ghi vào `tests/artifacts/`, không phải dữ liệu ứng dụng.
+### Kiểm thử Phase 4
+```powershell
+# 1. Unit test PhotoValidator, SupabaseStorageClient, Ngrok demo guard, APP_URL, CLI cleanup
+& C:\xampp\php\php.exe tests/phase4-storage-unit.php
 
-Mã nguồn sử dụng PHP thuần, không có bước build. CSS/JS/PHP đã được định dạng; không chỉnh thư mục `public/assets/vendor` trừ khi nâng phiên bản thư viện.
+# 2. Kiểm thử HTTP mô phỏng Storage upload/verify, 5/5 & 1/1, Gallery Signed URL
+$env:PHP_BIN = 'C:\xampp\php\php.exe'
+node tests/phase4-http.cjs
 
+# 3. Kiểm thử Database migration 002 + 003 (PGlite 0.6.3)
+$env:PGLITE_MODULE = "$env:TEMP\photorain-pglite\node_modules\@electric-sql\pglite"
+node tests/phase4-db.cjs
 
-## Không gian nhân viên
+# 4. Kiểm thử E2E Playwright (fake webcam, IndexedDB reload, offline sync, Gallery 390px)
+$env:PHP_BIN = 'C:\xampp\php\php.exe'
+$env:PLAYWRIGHT_MODULE = 'đường-dẫn-tới-node_modules\playwright'
+node tests/phase4-browser.cjs
+```
 
-Mở [http://localhost/photobooth/public/staff.php](http://localhost/photobooth/public/staff.php) hoặc chọn **Nhân viên** ở bộ chuyển giao diện.
-Trong **Thiết lập xem thử**, chọn nhân viên và thời điểm mô phỏng (mặc định 07/10/2026 22:00).
+### Kiểm thử Phase 3
+```powershell
+# 1. Unit test VNPay HMAC-SHA512, múi giờ GMT+7, SupabaseServiceClient, KioskAuth
+& C:\xampp\php\php.exe tests/phase3-vnpay-unit.php
 
-- **Trực ca:** xem máy tại cơ sở, tra cứu giao dịch thuộc ca, ghi sự cố cho quản lý/kỹ thuật viên, đối chiếu và chốt ca rồi kết thúc ca. Chỉ giao dịch thành công được tính doanh thu; chặn chốt trùng và chốt khi còn yêu cầu chưa xử lý.
-- **Kỹ thuật viên:** kiểm tra trạng thái máy, ghi số giấy/mực thực tế, nhật ký kiểm tra và kết quả xử lý sự cố tại cơ sở được phân công. Đây là ghi nhận thực tế, chưa tự động trừ kho vật tư.
-- **Media:** xem/tải ảnh mẫu trong danh sách được cấp quyền, không mở toàn bộ kho ảnh khách.
-- **Mỗi nhân viên:** xem lịch/chấm công cá nhân và bảng lương đã duyệt của mình. Không sửa lịch, tiền lương hay quyền tài khoản.
-- Quản lý xem yêu cầu tại **Chốt ca & doanh thu**; kỹ thuật viên xem tại **Máy chụp & bảo trì**. Chuyển giao diện trong cùng tab để giữ chung dữ liệu sessionStorage.
+# 2. Kiểm thử HTTP mô phỏng toàn bộ API Kiosk + VNPay IPN + Return URL
+$env:PHP_BIN = 'C:\xampp\php\php.exe'
+node tests/phase3-http.cjs
 
-PHP dựng trang và dữ liệu mẫu; JS tách trong `public/assets/js/staff/` theo trách nhiệm. `public/assets/js/admin/requests.js` dùng chung cho luồng xử lý sự cố. Chưa có xác thực/phân quyền máy chủ, lưu cơ sở dữ liệu, gửi thông báo thật hoặc điều khiển máy chụp. Việc đóng yêu cầu chỉ ghi kết quả xử lý, không xác nhận thanh toán hay cấp lượt chụp.
+# 3. Kiểm thử Database (PGlite 0.6.3 cài ở thư mục tạm ngoài dự án)
+$env:PGLITE_MODULE = "$env:TEMP\photorain-pglite\node_modules\@electric-sql\pglite"
+node tests/phase3-db.cjs
+```
+
+### Kiểm thử hồi quy Phase 2 & UI Phase 1
+```powershell
+& C:\xampp\php\php.exe tests/foundation-client.php
+$env:PHP_BIN = 'C:\xampp\php\php.exe'
+node tests/auth-session.cjs
+node tests/foundation-db.cjs
+
+# Tùy chọn nếu đã cài Playwright:
+# $env:PLAYWRIGHT_MODULE = 'đường-dẫn-tới-node_modules\playwright'
+# $env:TEST_BASE_URL = 'http://localhost/photobooth/public'
+# node tests/ui-smoke.cjs
+# node tests/staff-smoke.cjs
+```
+
+## Nghiệm thu Phase 8
+
+Chạy `node tests/phase8.cjs` để kiểm tra tích hợp, phân quyền, giao diện và tải cục bộ. Điều kiện môi trường, số liệu đo và nội dung bàn giao nằm trong [hồ sơ Phase 8](docs/PHASE8.md).

@@ -1,4 +1,10 @@
 /tests/artifacts/
 /tests/*.png
 /node_modules/
-/.env
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+/config/*.local.php
+/docs/*.docx
