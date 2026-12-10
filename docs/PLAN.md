@@ -1,18 +1,58 @@
+# PhotoRain — Kế hoạch tổng thể 8 Phase và các quyết định đã thống nhất
 
-# PhotoRain — kế hoạch tích hợp xử lý thiếu ảnh và cấp lại QR
+## Lộ trình tổng thể 8 Phase
 
-## Giai đoạn 2 · Database, Authentication và Authorization
+| Phase | Tên giai đoạn | Phạm vi chính |
+|---|---|---|
+| **Phase 1** | Nền tảng | Chuẩn hóa kiến trúc MVC PHP thuần, tách Controller/Model/View/Service, thiết kế schema ban đầu (21 bảng nghiệp vụ), bảo vệ thư mục XAMPP qua `.htaccess`, `.env.example`, `AGENTS.md` và bộ kiểm thử giao diện cục bộ. |
+| **Phase 2** | Database, Authentication và Authorization | Kết nối Supabase PostgreSQL & Auth, `SupabaseClient` (publishable key + JWT), PHP Session phía máy chủ, làm mới access token, CSRF, RBAC 5 vai trò (`owner`, `manager`, `staff`, `technician`, `media`) theo phạm vi cơ sở, khóa quyền cơ sở/toàn hệ thống, RLS và các RPC quản trị tài khoản. |
+| **Phase 3** | Dịch vụ và thanh toán | Danh mục sắc ảnh, gói khung ảnh và bảng giá hiệu lực từ backend; snapshot giá và lựa chọn vào đơn; định danh Kiosk bằng token SHA-256 + cookie `HttpOnly` và kiểm tra trạng thái máy; tích hợp VNPay Sandbox (tạo URL HMAC-SHA512 múi giờ GMT+7, IPN xác nhận phía máy chủ, Return URL chỉ đọc, chống xử lý trùng, ghi nhận bất thường đối soát); cấp đúng 1 lượt chụp (`photo_sessions`) cùng 1 bộ ảnh (`photo_collections`) và các vị trí `media_files` nguyên tử; tích hợp giao diện Kiosk và Admin/Staff chế độ `auth`. |
+| **Phase 4** | Photobooth và Storage | Chụp ảnh thật, lưu tạm IndexedDB, upload lên bucket private `customer-photos` trên Supabase Storage, kiểm tra đối chiếu tệp và phục hồi khi mất mạng (UC02), tra cứu và cấp lại QR/Signed URL ngắn hạn có audit (UC03). |
+| **Phase 5** | Quản lý vận hành | Kết nối backend cho quản lý cơ sở, phòng chụp, thiết bị, tồn kho vật tư/phụ kiện (`inventory_items`, `stock_movements`), ngưỡng tồn/hư hỏng và kho tư liệu Media (`media_assets`). |
+| **Phase 6** | Quản lý nhân sự | Phân ca làm việc (`staff_shifts`), chống trùng ca toàn hệ thống, chấm công (`attendance`), chính sách lương/KPI và duyệt bảng lương (`payroll_entries`). |
+| **Phase 7** | Quản lý tài chính | Đối chiếu doanh thu thực tế theo giao dịch đã thanh toán, chốt ca (`shift_closures`), chống chốt trùng và báo cáo tổng hợp. |
+| **Phase 8** | Hoàn thiện | Tích hợp đầu cuối, kiểm thử bảo mật và tải thực tế, rà soát UI/UX, cập nhật hoàn chỉnh tài liệu PTTKHT/QLDA cuối kỳ và bàn giao. |
 
-Áp dụng schema, RLS và dữ liệu thử nghiệm trên project riêng. Supabase Auth quản lý danh tính và mật khẩu. PHP quản lý phiên phía máy chủ. Quyền được kiểm tra theo phân công tại cơ sở cho từng yêu cầu. Chủ quản lý phân công và khóa tài khoản. Quản lý xem dữ liệu cơ sở. Nhân viên xem ca cá nhân, kỹ thuật viên xem sự cố, Media xem tư liệu của cơ sở. Phân quyền ảnh khách tiếp tục theo UC03. Nghiệm thu cục bộ và nghiệm thu trên project thật được ghi riêng trong PROGRESS.md.
+## Nguyên tắc kiến trúc và bảo mật xuyên suốt
 
-## 1. Quy tắc bàn giao ảnh
+- Giữ nguyên stack PHP thuần (MVC), HTML/CSS/JS ES Modules, Supabase PostgreSQL/Auth/Storage, VNPay Sandbox và XAMPP.
+- Không đọc, in, ghi log hoặc commit tệp `.env` thật hay khóa bí mật.
+- Sử dụng `SUPABASE_PUBLISHABLE_KEY` + user JWT cho toàn bộ luồng Auth/RBAC nhân viên; chỉ dùng `SUPABASE_SECRET_KEY` trong `SupabaseServiceClient` giới hạn allowlist RPC cho luồng Kiosk và VNPay IPN (không dùng `service_role` cho mọi request).
+- Mọi thay đổi CSDL từ Phase 3 trở đi dùng migration SQL tăng dần trong `database/migrations/`, không `DROP` hoặc chạy lại `schema.sql` trên DB đang hoạt động.
+- Các phân hệ chưa nối backend không được hiển thị dữ liệu giả gây hiểu nhầm là đã hoạt động thật.
+
+---
+
+## Giai đoạn 2 · Database, Authentication và Authorization (đã chốt)
+
+Áp dụng schema, RLS và dữ liệu thử nghiệm trên project riêng. Supabase Auth quản lý danh tính và mật khẩu. PHP quản lý phiên phía máy chủ. Quyền được kiểm tra theo phân công tại cơ sở cho từng yêu cầu. Chủ quản lý phân công và khóa tài khoản. Quản lý xem dữ liệu cơ sở. Nhân viên xem ca cá nhân, kỹ thuật viên xem sự cố, Media xem tư liệu của cơ sở. Phân quyền ảnh khách tiếp tục theo UC03. Nghiệm thu cục bộ và nghiệm thu trên project thật được ghi riêng trong `docs/PROGRESS.md`.
+
+## Giai đoạn 3 · Dịch vụ, Định danh Kiosk và Thanh toán VNPay Sandbox
+
+1. **Danh mục & Giá (`camera_filters`, `packages`, `package_prices`):**
+   - Sắc ảnh: `classic`, `mono`, `film`.
+   - Gói tiêu chuẩn: `STRIP_4` (**Dải ảnh**, 70.000 đ, gồm 2 bản in) và `GRID_4` (**Khung lớn**, 100.000 đ, gồm 2 bản in); thêm mỗi bản in 20.000 đ, tối đa 8 bản, chụp 4 ảnh (`deliver_shots = true` → 5 vị trí `final` + `shot_1..4`). Các gói mẫu cũ (`DEMO_STANDARD`, `DEMO_FINAL`) được giữ nguyên bản ghi và chuyển `is_active = false`.
+   - Backend là nguồn xác định giá duy nhất; `service_orders` lưu snapshot gói, bộ lọc và giá tại thời điểm tạo đơn.
+2. **Định danh Kiosk (`kiosk_tokens`, `booths.operational_status`):**
+   - Chủ/Quản lý cấp mã kích hoạt một lần từ Admin; CSDL chỉ lưu SHA-256 (`kiosk_tokens`), trình duyệt Kiosk lưu token trong cookie `HttpOnly` (`photorain_kiosk`). Không tin `booth_id` do frontend gửi.
+   - Chặn tạo đơn khi máy ở trạng thái `maintenance`/`disabled` hoặc đang có `photo_sessions` ở trạng thái `granted`/`capturing`. Cô lập dữ liệu đơn/lượt theo từng máy.
+3. **Thanh toán VNPay Sandbox & Cấp lượt nguyên tử (`process_vnpay_ipn`):**
+   - Tạo URL thanh toán chuẩn VNPay 2.1.0 (HMAC-SHA512, múi giờ `Asia/Ho_Chi_Minh`, bắt buộc có `vnp_ExpireDate`). QR bước 4 là QR dẫn tới trang thanh toán VNPay Sandbox (không gắn nhãn VietQR chuyển khoản trực tiếp).
+   - **IPN (`public/api/payment/vnpay-ipn.php`)** là nguồn xác nhận phía máy chủ duy nhất; **Return URL (`public/payment-return.php`)** chỉ đọc trạng thái để hiển thị kết quả trên điện thoại khách.
+   - RPC `process_vnpay_ipn` khóa `payment_attempts` và `service_orders` (`FOR UPDATE`), xử lý idempotent (`02`), từ chối sai số tiền (`04`), từ chối sai chữ ký/TMN (`97`), chống ghi đè giao dịch đã `paid` bằng callback lỗi đến muộn, ghi nhận `payment_anomalies` để đối soát (kể cả thanh toán muộn sau hết hạn hoặc hai lần thử cùng thành công trên một đơn), không tự động hoàn tiền và bảo đảm tối đa một `photo_session` cho mỗi đơn.
+
+---
+
+## Giai đoạn 4 · Kế hoạch tích hợp xử lý thiếu ảnh và cấp lại QR (giữ nguyên cho Phase 4)
+
+### 1. Quy tắc bàn giao ảnh
 
 - Giữ tám Use Case hiện có. Bổ sung **lỗi lưu và đồng bộ** vào UC02, **tra cứu, xử lý QR lỗi và cấp lại liên kết** vào UC03. Dùng màn hình Staff/Admin hiện có theo quyền.
 - Mặc định cho gói hiện tại là **5 tệp khách được nhận** gồm 4 ảnh chụp lẻ và 1 ảnh ghép. Số bản **in** không làm thay đổi số tệp điện tử. Bốn ảnh lẻ là ảnh khách đang được phép tải trên Gallery, không mặc định thu thêm ảnh webcam thô.
 - Khi tạo lượt, backend chốt danh sách ảnh được nhận theo gói. Nếu sau này có gói chỉ giao ảnh ghép, bộ ảnh đó hoàn tất ở **1/1**. Bản chụp trung gian của gói này chỉ giữ tạm để ghép và phục hồi.
 - Giữ các tệp khách được nhận trong bucket private `customer-photos` **7 ngày kể từ lúc bộ ảnh lần đầu đủ tệp**. Cấp lại QR không gia hạn. Bộ ảnh chưa hoàn tất được đưa vào danh sách cần xử lý, không tự đánh dấu đã giao.
 
-## 2. UC02 — gián đoạn lúc chụp hoặc upload
+### 2. UC02 — gián đoạn lúc chụp hoặc upload
 
 1. Khi backend cấp lượt, tạo hoặc lấy lại đúng một `photo_collection` cho `photo_session`. Dùng `media_files` để ghi trước các vị trí cần giao, ví dụ `shot_1` đến `shot_4` và `final`. Mỗi cặp **bộ ảnh–vị trí** là duy nhất. Nhờ vậy backend biết thiếu `shot_3` kể cả khi kiosk chưa từng upload được tệp đó.
 2. Sau mỗi lần chụp, kiosk ghi ảnh dạng Blob vào **IndexedDB** cùng mã lượt, vị trí và dữ liệu cần để tiếp tục ghép. Chỉ báo đã giữ được ảnh khi giao dịch ghi cục bộ hoàn tất. Nếu hết dung lượng hoặc không ghi được, dừng bước tiếp theo và báo nhân viên ngay. Dùng hồ sơ trình duyệt riêng cho kiosk, giới hạn truy cập máy và bật mã hóa ổ đĩa khi triển khai tại cửa hàng.
@@ -20,7 +60,7 @@
 4. Khi tải lại trang hoặc mở lại ứng dụng, **chính kiosk đã chụp** đối chiếu hàng đợi cục bộ với backend rồi tiếp tục từ vị trí còn thiếu. Giữ cả những ảnh nguồn còn cần để dựng lại ảnh ghép. Chỉ dọn bản tạm sau khi backend xác nhận đủ bộ và kiosk không còn cần ảnh nguồn. Khách tiếp theo không được xem hoặc tiếp quản phiên khôi phục của khách trước.
 5. Nhân viên nhìn thấy trạng thái như **“Đã lưu 4/5 · thiếu ảnh ghép · chờ kiosk K02 đồng bộ”**. Kiosk K02 có thể thử lại ngay khi có mạng. Máy quản lý có thể xem tình trạng nhưng không thể phục hồi tệp chỉ tồn tại trên K02. Nếu ổ đĩa hỏng hoặc dữ liệu trình duyệt đã bị xóa trước upload, ghi rõ **“không còn bản tạm để phục hồi”** và chuyển xử lý sự cố hiện có.
 
-## 3. UC03 — khách không quét được QR hoặc Gallery thiếu ảnh
+### 3. UC03 — khách không quét được QR hoặc Gallery thiếu ảnh
 
 - **Tra cứu.** Thêm chức năng “Tra cứu bộ ảnh khách” trong giao diện nhân viên. Cho tìm chính xác theo mã đơn, mã giao dịch của từng lần thanh toán hoặc mã lượt chụp. Khi khách không có mã, cho lọc theo cơ sở, máy, ngày và khoảng **thời gian chụp** theo giờ cửa hàng. Dùng thời điểm chụp của `photo_sessions`, tách biệt với thời điểm trả tiền và upload.
 - **Phân quyền.** Chủ cửa hàng, quản lý và nhân viên trực ca được giao quyền hỗ trợ ảnh trong phạm vi cơ sở. Kiểm tra tại backend cho cả tra cứu, xem chi tiết và cấp lại. Quyền dùng kho Media hoặc sửa máy không tự cấp quyền xem ảnh khách. Kết quả tìm kiếm ban đầu chỉ hiện mã, máy, thời gian, số tệp và trạng thái.
@@ -29,7 +69,7 @@
 - **Cấp lại có truy vết.** Trong cùng transaction, backend thu hồi liên kết Gallery cũ, tạo token ngẫu nhiên mới, lưu hash vào `download_links` và ghi `audit_logs` với nhân viên, cơ sở, bộ ảnh, lý do, cách xác minh và thời điểm. Nhật ký không chứa token, Signed URL hay ảnh chụp chứng từ. Liên kết mới giữ hạn gốc. Signed URL đã phát trước khi thu hồi có thể còn hiệu lực đến hết TTL ngắn của nó.
 - **Gallery trên điện thoại.** Backend kiểm tra token, hạn, trạng thái thu hồi và quyền nhận từng tệp trước khi cấp Signed URL. Gallery chỉ hiển thị ảnh thuộc bộ đó. Khi có lỗi, hiển thị trạng thái thực cùng hướng dẫn liên hệ cửa hàng. Loại bỏ cơ chế lấy ảnh mẫu thay thế trong luồng khách hàng.
 
-## 4. Dữ liệu, API và phạm vi thay đổi
+### 4. Dữ liệu, API và phạm vi thay đổi (Phase 4)
 
 | Thành phần hiện có trong thiết kế | Phần bổ sung |
 |---|---|
@@ -40,7 +80,7 @@
 | API kiosk, Staff và Gallery | Bổ sung đọc tiến độ, upload lại từng vị trí, tra cứu có phân trang, xem chi tiết và cấp lại liên kết. Giữ riêng quyền của kiosk, quyền hỗ trợ của nhân viên và token của khách. |
 | Phần còn lại của PhotoRain | Giữ lộ trình bảo vệ XAMPP → schema/RLS → Auth/RBAC → VNPay → chụp và nhận ảnh → quản trị → tích hợp và bàn giao. Triển khai thay đổi này trong giai đoạn Photo/Storage sau khi có định danh kiosk và lượt hợp lệ. |
 
-## 5. Tiêu chí nghiệm thu bổ sung
+### 5. Tiêu chí nghiệm thu bổ sung (Phase 4)
 
 | Tình huống tại cửa hàng | Kết quả phải quan sát được |
 |---|---|
@@ -51,4 +91,3 @@
 | QR hỏng nhưng bộ ảnh đủ | Khách nhận đường dẫn mới, mở trên điện thoại khác và tải đúng các ảnh được hưởng. Token Gallery cũ bị thu hồi, hạn gốc được giữ và nhật ký xác định được người cấp lại. |
 | Bộ ảnh hết hạn, mất object hoặc mất hẳn bản tạm | Hệ thống phân biệt được ba tình huống, không báo đủ ảnh sai và không dùng ảnh mẫu để lấp chỗ thiếu. |
 | Gói chỉ giao ảnh ghép | Gallery hoàn tất ở **1/1**. Khách không thể lấy bốn ảnh trung gian bằng cách gọi API trực tiếp. |
-

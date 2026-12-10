@@ -10,10 +10,15 @@ spl_autoload_register(static function (string $class): void {
         'GalleryController' => 'controllers/GalleryController.php',
         'KioskController' => 'controllers/KioskController.php',
         'StaffController' => 'controllers/StaffController.php',
+        'AccessController' => 'controllers/AccessController.php',
+        'KioskApiController' => 'controllers/KioskApiController.php',
+        'PaymentController' => 'controllers/PaymentController.php',
         'DemoRepository' => 'models/DemoRepository.php',
         'SupabaseClient' => 'services/SupabaseClient.php',
+        'SupabaseServiceClient' => 'services/SupabaseServiceClient.php',
         'ServerSettings' => 'services/ServerSettings.php',
-        'AccessController' => 'controllers/AccessController.php',
+        'VnpayService' => 'services/VnpayService.php',
+        'KioskAuth' => 'services/KioskAuth.php',
     ];
     if (isset($classes[$class])) {
         require __DIR__ . '/' . $classes[$class];

@@ -1,69 +1,82 @@
 # Tiến độ PhotoRain
 
-## Giai đoạn 2 · Đã triển khai cục bộ, chờ nghiệm thu trên Supabase
+Cập nhật ngày **11/12/2026** (nhánh `phase3`).
 
-Đã đối chiếu 37 quan hệ ở mục 4.2 PTTKHT với 20 bảng nền tảng. Schema hiện có 21 bảng public, bổ sung employee_accounts để thu hồi quyền toàn hệ thống. Tám UC giữ theo kế hoạch. QLDA yêu cầu thu hồi quyền người nghỉ việc ngay cả khi họ còn phiên. Kiểm tra trạng thái diễn ra tại RLS và các RPC quản lý. Quyền kho ảnh khách độc lập với vai trò Media.
+---
+
+## 1. Bảng trạng thái theo hạng mục
+
+| Hạng mục | Trạng thái | Ghi chú chi tiết |
+|---|---|---|
+| **Phase 1 – Nền tảng MVC, `.htaccess`, giao diện mẫu** | Đã triển khai & Đã kiểm thử cục bộ | Luồng `PHOTORAIN_MODE=demo` giữ nguyên trên localhost để bảo toàn smoke test giao diện. |
+| **Phase 2 – Supabase Auth, RBAC, RLS, khóa quyền** | Đã triển khai & Đã kiểm thử trên dịch vụ thật (một phần) | Chủ dự án đã tạo project Supabase thật, chạy `schema.sql`, `rls.sql`, `seed.sql`, tạo tài khoản Owner, cấu hình `.env` và đăng nhập thành công `admin.php`. Các ca khóa tài khoản đang mở phiên và truy cập trái quyền giữa 2 trình duyệt trên project thật chưa có biên bản nghiệm thu đầy đủ. |
+| **Phase 3 – Migration DB (`001_phase3_services_payments.sql`)** | Đã triển khai & Đã kiểm thử trên Supabase thật | Thêm `camera_filters`, `package_prices`, `kiosk_tokens`, `payment_anomalies`; mở rộng `booths`, `packages`, `service_orders`, `payment_attempts`, `photo_sessions`; bổ sung RLS & RPC RBAC/service_role. Đã áp dụng trên project Supabase thật. |
+| **Phase 3 – Dịch vụ `SupabaseServiceClient`, `VnpayService`, `KioskAuth`, `ServerSettings`** | Đã triển khai & Đã kiểm thử trên dịch vụ thật | `SupabaseServiceClient` dùng `SUPABASE_SECRET_KEY` (`apikey` header, không gửi `Authorization: Bearer`) và chỉ cho phép 9 RPC của Phase 3. `VnpayService` ký/xác minh HMAC-SHA512 chuẩn 2.1.0, múi giờ `Asia/Ho_Chi_Minh`. |
+| **Phase 3 – API Kiosk & VNPay (`pair`, `catalog`, `orders`, `retry-payment`, `order-status`, `session-state`, `vnpay-ipn`, `payment-return`)** | Đã triển khai & Đã kiểm thử trên VNPay Sandbox thật | Đã kiểm thử cục bộ (HTTP mock + PGlite) và đã nghiệm thu thực tế trên Supabase Cloud + VNPay Sandbox thật: tạo đơn, xác nhận IPN, cấp `photo_session` và Kiosk nhận kết quả thành công. |
+| **Phase 3 – Tích hợp giao diện Kiosk & Admin/Staff Auth** | Đã triển khai & Đã kiểm thử Playwright | `kiosk.js` ở chế độ `auth` dùng catalog backend, ghép đôi Kiosk, tạo đơn thật, QR VNPay Sandbox, polling có giới hạn; khi xác nhận thanh toán thành công thay khu vực QR bằng màn hình thông báo thanh toán thành công (hiển thị số tiền, nút *Bắt đầu chụp ảnh* và tự động chuyển sau 5 giây không hiện bộ đếm). `access.php` hiển thị đơn hàng, giao dịch, bất thường, quản lý máy & bảng giá thật. |
+| **Phase 4 – Photobooth Upload Storage, IndexedDB, Gallery Signed URL & cấp lại QR** | Chưa triển khai | Chỉ đảm bảo Phase 3 kích hoạt trigger tạo sẵn `photo_collections` và 5 (hoặc 1) vị trí `media_files` khi cấp lượt. |
+| **Phase 5–7 – Vận hành vật tư, Nhân sự/Ca/Lương, Chốt ca/Tài chính** | Chưa triển khai đầy đủ | Trong chế độ `auth`, chỉ đọc dữ liệu cơ bản từ Phase 2 (`staff_shifts`, `media_assets`, `booth_incidents`) và gắn nhãn rõ chưa kết nối backend đầy đủ. |
+
+---
+
+## 2. Hồ sơ Migration
+
+| Tệp migration | Nội dung chính | Đã kiểm thử cục bộ (PGlite) | Đã chạy trên Supabase thật |
+|---|---|---|---|
+| `database/schema.sql`, `rls.sql`, `seed.sql` | 21 bảng nền tảng, bucket private `customer-photos`, RLS & seed mẫu | Đạt (`tests/foundation-db.cjs`) | Đã chạy bởi chủ dự án (Phase 2) |
+| `database/migrations/001_phase3_services_payments.sql` | Bảng & cột Phase 3, seed `classic/mono/film`, `STRIP_4/GRID_4` (70k/100k/+20k), ẩn `DEMO_*`, RBAC/RLS & 9 RPC Kiosk/VNPay | Đạt (`tests/phase3-db.cjs`) | Đã áp dụng và kiểm thử thanh toán thực tế bởi chủ dự án |
+
+---
+
+## 3. Kết quả kiểm thử sau lần chỉnh sửa cuối (Phase 3)
+
+| Bộ kiểm thử | Phạm vi & Môi trường | Kết quả quan sát |
+|---|---|---|
+| Cú pháp PHP (`php -l`) | 45 tệp `.php` trong `app/`, `config/`, `core/`, `public/`, `tests/` | **PASS** (0 lỗi) |
+| `tests/phase3-vnpay-unit.php` | Unit test: `SupabaseServiceClient` allowlist/key check, `VnpayService` HMAC-SHA512 & `Asia/Ho_Chi_Minh`, `KioskAuth`, `ServerSettings` proxy HTTPS | **PASS** |
+| `tests/phase3-db.cjs` | PGlite 0.6.3 (PostgreSQL in-memory, fixture `auth`/`storage`/`service_role`): migration 001, catalog, giá server, snapshot, kiosk invalid/maintenance/busy, IPN sai tiền/không thấy/thất bại/trùng/lỗi sau paid/2 attempt song song/hết hạn, slot `5` & `1`, cô lập chéo máy, RBAC chặn `staff`/`anon` | **PASS** |
+| `tests/phase3-http.cjs` | HTTP mock (`php -S` + `FixtureServiceClient` + `VnpayService` thật): ghép đôi `HttpOnly`, bỏ qua giá giả mạo từ client, Return URL chỉ đọc trước/sau IPN, IPN sai chữ ký/TMN/tiền/trùng/retry, khóa chụp trước thanh toán, cô lập chéo máy | **PASS** |
+| `tests/foundation-client.php` | Hồi quy Phase 2: kiểm tra validation của `SupabaseClient` | **PASS** |
+| `tests/foundation-db.cjs` | Hồi quy Phase 2 trên PGlite 0.6.3 | **PASS** |
+| `tests/auth-session.cjs` | Hồi quy Phase 2 HTTP mock: đăng nhập, CSRF, xoay session, refresh, chặn sai vai trò/cơ sở, đăng xuất | **PASS** |
+| `tests/phase3-kiosk-ux.cjs` | Playwright trên Microsoft Edge/Chromium (`phase3-router.php` + `kiosk.js` chế độ `auth`): không mở tab mới, thay QR bằng màn hình thành công khi IPN xác nhận, hiện số tiền, không hiện bộ đếm, nút *Bắt đầu chụp ảnh* & tự chuyển sau 5 giây, dừng polling/timer | **PASS** (`UX=0`) |
+| `tests/ui-smoke.cjs` & `tests/staff-smoke.cjs` | Playwright trên Microsoft Edge/Chromium (`PHOTORAIN_MODE=demo`, `php -S 127.0.0.1:8089 -t public`, `PLAYWRIGHT_MODULE` trỏ tới cache `_npx`): luồng Kiosk, Gallery mẫu, Admin/Staff, responsive 390px, 0 lỗi JS/HTTP | **PASS** (`UI=0`, `STAFF=0`) |
+| Supabase thật & VNPay Sandbox thật | Nghiệm thu thực tế bởi chủ dự án (migration 001, ghép đôi Kiosk, tạo đơn, thanh toán VNPay Sandbox, IPN & Kiosk nhận kết quả) | **Đạt** (bản cải thiện UX 5s sau thanh toán đã kiểm thử qua Playwright mock, sẵn sàng nghiệm thu lại trên Kiosk thật) |
+
+---
+
+## 4. Thay đổi nghiệp vụ & CSDL cần cập nhật vào PTTKHT và QLDA cuối kỳ
+
+Không sửa trực tiếp hai tệp DOCX trong Phase 3; ghi nhận các điểm cập nhật để đồng bộ vào tài liệu cuối kỳ:
+
+1. **Định danh Kiosk (`kiosk_tokens` + cookie `HttpOnly`):** Thay cho việc chọn phòng trực tiếp trên giao diện khách, mỗi máy chụp được Owner/Manager cấp mã kích hoạt một lần lưu dạng SHA-256 hash trong `kiosk_tokens` và gắn cookie `HttpOnly` trên trình duyệt Kiosk; máy bảo trì/tạm khóa hoặc đang có lượt `granted`/`capturing` bị từ chối tạo đơn.
+2. **Chuẩn hóa danh mục & giá hiệu lực (`camera_filters`, `packages`, `package_prices`):** Tách `camera_filters` (`classic`, `mono`, `film`) và `package_prices` khỏi `packages`; giữ bản ghi cũ `DEMO_STANDARD`/`DEMO_FINAL` ở trạng thái `is_active = false`; bổ sung `STRIP_4` (70.000 đ) và `GRID_4` (100.000 đ), gồm 2 bản in, tối đa 8 bản, thêm 20.000 đ/bản; lưu toàn bộ snapshot lựa chọn và giá vào `service_orders`.
+3. **Bất thường thanh toán & đối soát (`payment_anomalies` + `service_orders.reconciliation_required`):** Ghi nhận tường minh các tình huống sai chữ ký, sai TMN, sai số tiền, IPN lỗi đến sau thành công, thanh toán muộn sau khi QR hết hạn và nhiều lần thử cùng thanh toán thành công trên một đơn mà không tự động hoàn tiền hoặc cấp trùng lượt chụp.
+4. **Hạ tầng VNPay IPN cho môi trường XAMPP cục bộ:** Đề xuất dùng Cloudflare Tunnel trỏ riêng vào máy chủ PHP `public/` thay vì mở toàn bộ cổng 80 XAMPP/`htdocs`/`phpMyAdmin`.
+
+---
+
+## 5. Việc đã hoàn tất trên dịch vụ thật & bước tiếp theo
+
+- Chủ dự án đã hoàn tất áp dụng `001_phase3_services_payments.sql` trên Supabase thật, cấu hình `.env`, ghép đôi Kiosk và kiểm thử thành công thanh toán **VNPay Sandbox thực tế** (Kiosk nhận kết quả thanh toán và cấp lượt chụp).
+- Còn mở để kiểm thử thêm khi cần: kiểm tra lại trực quan UX chờ 5 giây / nút *Bắt đầu chụp ảnh* trên phiên VNPay Sandbox thật và hoàn tất biên bản kiểm thử khóa tài khoản giữa 2 trình duyệt từ Phase 2.
+- Giai đoạn tiếp theo theo lộ trình: **Phase 4 – Photobooth và Storage** (chỉ triển khai khi có yêu cầu).
+
+---
+
+## 6. Hồ sơ nền tảng đã đối chiếu từ Phase 2 (tham khảo)
+
+Đã đối chiếu 37 quan hệ ở mục 4.2 PTTKHT với 21 bảng nền tảng:
 
 | Quan hệ trong PTTKHT | Ánh xạ hiện tại và phần dành cho migration nghiệp vụ |
 |---|---|
-| branches, employees, branchAssignments, accounts | branches, employee_accounts, branch_memberships và auth.users. Hồ sơ nhân sự, ngày hiệu lực và lịch sử điều chuyển bổ sung ở giai đoạn nhân sự. |
-| roles, permissions, accountRoles, rolePermissions | Năm vai trò cố định, một vai trò hiện hành tại mỗi cơ sở. Ràng buộc SQL, RLS và RPC thực thi quyền. Mô hình nhiều vai trò đồng thời hoặc lịch sử gán cần migration nếu cửa hàng sử dụng. |
-| shootingRooms, devices | booths đại diện máy tại cơ sở. Phòng riêng, máy in, thiết bị con và bảo trì chi tiết thuộc giai đoạn thiết bị. |
-| cameraFilters, photoFrames, servicePackages, servicePrices | Gói và giá mẫu trong packages, tiền chốt trong service_orders. Danh mục filter, layout và giá hiệu lực theo kỳ bổ sung khi tích hợp chụp/thanh toán. |
-| serviceOrders, paymentTransactions, photoSessions, photoCollections, mediaFiles, printJobs, downloadLinks | service_orders, payment_attempts, photo_sessions, photo_collections, media_files, print_jobs, download_links. Giữ các vị trí ảnh cần giao, lưu private, hạn nhận gốc và audit cấp lại. Trạng thái tác nghiệp chi tiết bổ sung cùng API. |
-| materialFolders, materials | media_assets hiện quản lý tư liệu theo cơ sở. Cây thư mục và phiên bản thuộc giai đoạn Media. |
-| inventoryItems, branchInventories, accessoryUnits, inventoryTransactions | inventory_items, stock_movements. Tổng tồn theo cơ sở từ phát sinh. Ngưỡng tồn, vật tư hỏng và phụ kiện định danh cần migration vật tư. |
-| workShifts, attendanceRecords | staff_shifts và attendance. Luồng đổi ca, duyệt và chốt công bổ sung khi triển khai nhân sự. |
-| salaryPolicies, employeeSalaryPolicies, kpiCriteria, policyKpiCriteria, kpiAssessments, payrolls, payrollEntries | payroll_entries giữ số liệu theo kỳ. Chính sách có hiệu lực, đánh giá KPI, bảng tổng hợp và lịch sử duyệt được giữ trong phạm vi giai đoạn lương. |
-| shiftClosings | shift_closures. Quan hệ giữa từng giao dịch và kỳ chốt sẽ bổ sung ở giai đoạn doanh thu. |
-
-Hai DOCX được trích xuất theo thứ tự đoạn/bảng và đối chiếu ngữ cảnh ảnh. PTTKHT có 26 ảnh, QLDA có 14 ảnh gồm cả ảnh bìa, chữ ký, sơ đồ và màn hình mẫu. Đối chiếu bảng dựa vào văn bản mục 4.2. Chữ nhỏ trong sơ đồ tổng quan chưa được xác minh từng nhãn. CNTC-P2P dùng cấu hình riêng frontend/backend. PhotoRain chỉ cần URL và publishable key phía PHP cho Auth và PostgREST.
-
-**Đã kiểm thử cục bộ.** PGlite chạy schema, RLS, seed và kiểm tra thu hồi quyền, phạm vi cơ sở, RPC quản lý, bảo vệ Storage và tính nhất quán ảnh. Kiểm thử HTTP với Auth/PostgREST giả lập chạy đăng nhập, đổi session ID, refresh, CSRF, từ chối sai vai trò/cơ sở và đăng xuất. Bộ mô phỏng không xác nhận khả năng kết nối TLS, cấp token hoặc cấu hình Dashboard trên project thật.
-
-**Chờ chủ dự án.** Làm theo mục “Kích hoạt Database và Auth” trong README để chạy SQL, tạo tài khoản và điền .env cục bộ. Sau đó nghiệm thu phiên đang mở khi khóa tài khoản, kiểm tra hai cơ sở và các vai trò trên project thật. Chưa kết nối dịch vụ thật. Các kết quả bên dưới là hồ sơ của giai đoạn nền tảng.
-
-Ngày 11/12/2026. **Đã hoàn thành giai đoạn nền tảng và kiểm thử cục bộ.** Kế hoạch được duyệt nằm trong [PLAN.md](PLAN.md). Supabase và VNPay thật chưa được kết nối. Chưa triển khai đăng nhập, thanh toán, upload hoặc cấp lại QR.
-
-## Công việc và quyết định kỹ thuật
-
-| Hạng mục | Kết quả |
-|---|---|
-| XAMPP | Bốn URL PHP cũ tiếp tục hoạt động. Tại thư mục dự án bên dưới htdocs, .htaccess giới hạn đường dẫn công khai và tắt liệt kê thư mục. Máy chủ PHP riêng tiếp tục dùng public làm document root. |
-| MVC | Điểm vào nạp bootstrap và gọi controller. Bootstrap nạp lớp theo danh sách cố định. Staff và Admin dùng chung DemoRepository. Kiosk chỉ đưa bốn nhóm cấu hình cần dùng vào JSON cho JavaScript. |
-| Supabase | Lớp PHP đọc URL HTTPS và publishable key từ môi trường của tiến trình khi được gọi. Kết nối chỉ hỗ trợ đọc PostgREST, có timeout, không theo redirect. Token phiên tùy chọn được chuyển qua Authorization. Bản demo không khởi tạo kết nối. .env.example là mẫu biến, ứng dụng chưa tự nạp tệp .env. |
-| Cấu hình và quy ước | .gitignore loại trừ các biến thể .env và tệp khóa. AGENTS.md ghi quy ước dự án và bảo toàn các hướng dẫn xử lý DOCX. Kế hoạch được sao chép nguyên bản, hai tệp DOCX sẵn có giữ nguyên. |
-
-## Thiết kế dữ liệu
-
-| Nhóm | Quan hệ và quy tắc |
-|---|---|
-| Cơ sở và nhân sự | branches → booths. branch_memberships liên kết auth.users với vai trò tại từng cơ sở. photo_support chỉ có thể được gán cho chủ, quản lý hoặc nhân viên trực ca. Danh mục media_assets của nhân viên tách khỏi bucket ảnh khách. |
-| Đơn và thanh toán | service_orders liên kết cơ sở, máy và gói, chốt số tiền VND và số bản in. Mỗi đơn có nhiều payment_attempts. Mã tham chiếu của từng lần thử và mã giao dịch phía nhà cung cấp có ràng buộc duy nhất. photo_sessions giới hạn một lượt cho mỗi đơn. Thời điểm bắt đầu chụp độc lập với thời điểm cấp lượt và trả tiền, có chỉ mục theo cơ sở, máy. |
-| Bộ ảnh | Tạo lượt đồng thời tạo một photo_collection và các vị trí media_files. Vị trí 0 là ảnh ghép. Gói tiêu chuẩn thêm bốn vị trí ảnh lẻ. Gói chỉ giao ảnh ghép có một vị trí. Chỉnh gói về sau không làm thay đổi số vị trí đã tạo. Đường dẫn object được suy ra từ bộ ảnh và vị trí. |
-| Tiến độ, lưu giữ | collection_progress tính số đã lưu, số cần giao và danh sách vị trí thiếu. Trạng thái stored đòi hỏi MIME, kích thước, SHA-256 và thời điểm xác minh. Backend upload sau này chịu trách nhiệm xác minh object thật. Khi đủ lần đầu, trigger chốt hạn sau 168 giờ. Object mất có thể chuyển về missing. Phục hồi giữ nguyên hạn đầu. |
-| Gallery và in | download_links chỉ giữ hash và tham chiếu đúng hạn gốc, tối đa một link chưa thu hồi mỗi bộ. audit_logs lưu người thao tác, cơ sở, bộ ảnh, mã lý do và cách xác minh. print_jobs giới hạn một lệnh in ban đầu mỗi lượt. |
-| Vận hành | inventory_items và stock_movements theo dõi vật tư theo cơ sở. staff_shifts, attendance, payroll_entries và shift_closures liên kết ca, chấm công, lương và chốt ca. booth_incidents lưu sự cố của máy. |
-| Quyền dữ liệu | Bật RLS cho toàn bộ bảng nghiệp vụ ngay trong transaction tạo schema. Người dùng đã đăng nhập chỉ được đọc phân công của mình và danh mục cơ sở, máy tương ứng. Các vai trò trình duyệt không được đọc trực tiếp bộ ảnh hoặc hash liên kết. Bucket customer-photos là private, với policy hạn chế cả khi có policy Storage cho phép rộng hơn. |
-
-## Kết quả kiểm thử
-
-| Kiểm tra | Kết quả đã quan sát |
-|---|---|
-| PHP | Cả 24 tệp qua kiểm tra cú pháp. tests/foundation-client.php xác nhận từ chối URL, khóa, tên bảng và định dạng token sai trước khi gửi yêu cầu mạng. |
-| PostgreSQL cục bộ | tests/foundation-db.cjs chạy trên PGlite 0.6.3 trong bộ nhớ với auth/storage giả lập. Chạy schema trên DB rỗng, chạy lại RLS và seed hai lần. Tất cả bảng nghiệp vụ đều bật RLS. |
-| Quy tắc ảnh | Đạt các trường hợp 4/5 thiếu final, 5/5 hoàn tất, gói 1/1, mất object được biểu diễn bằng trạng thái missing, khôi phục giữ hạn 7 ngày. DB từ chối link thứ hai còn hiệu lực, hạn link sai và lệnh in ban đầu trùng. |
-| Phân quyền | Nhân viên chỉ thấy cơ sở và máy được phân công, không thể tự cấp quyền hỗ trợ ảnh. anon và authenticated bị từ chối đọc media_files, download_links và ghi ảnh khách vào Storage trực tiếp. |
-| HTTP trên XAMPP | URL gốc trả 302, trang public và JavaScript trả 200, trang quản trị không hợp lệ trả 404. Yêu cầu đến .env.example, config/config.php, docs/PLAN.md và database/schema.sql trả 403. |
-| Giao diện | tests/ui-smoke.cjs và tests/staff-smoke.cjs đều trả mã 0. Bao phủ luồng chụp, Gallery mẫu, vận hành, phân vai mô phỏng và bố cục di động. Không ghi nhận lỗi trình duyệt trong hai bộ test. |
-| Kho mã | Hash SHA-256 của PLAN.md khớp bản được duyệt. git diff --check đạt với quy ước CRLF hiện có. Không commit hoặc push. |
-
-Để chạy lại kiểm thử DB trên máy phát triển, cài `@electric-sql/pglite@0.6.3` trong thư mục công cụ tạm, đặt `PGLITE_MODULE` trỏ tới gói đó rồi chạy `node tests/foundation-db.cjs`. Kiểm thử lớp PHP bằng `php tests/foundation-client.php`. Hướng dẫn hai bộ kiểm thử trình duyệt nằm trong README.md.
-
-## Phần còn mở và thao tác của chủ dự án
-
-- Hiện tại chỉ cần xem lại kế hoạch và kết quả. Không cần tạo tài khoản dịch vụ, nhập khóa hay chạy SQL trên dịch vụ thật.
-- Khi được duyệt tích hợp, dùng một dự án Supabase phát triển riêng với PostgreSQL 15 trở lên và schema Auth/Storage chuẩn. Thứ tự áp dụng là schema.sql một lần trên DB mới, tiếp theo rls.sql, rồi seed.sql nếu cần dữ liệu mẫu. Giá seed là giả định kiểm thử.
-- Trước khi dùng dữ liệu thật, xác nhận ma trận quyền theo cơ sở, việc phân ca đang hiệu lực, định danh kiosk và giá gói. Admin/Staff hiện vẫn là giao diện demo dùng dữ liệu trình duyệt. Các quy tắc vận hành như chống trùng ca và chốt ca đồng thời cần kiểm tra phía máy chủ khi xây API quản trị.
-- Kiểm thử hiện tại chưa bao phủ Supabase Auth/PostgREST qua mạng, ký URL trên Storage thật, hai kết nối PostgreSQL chạy đồng thời hoặc callback VNPay. Cần kiểm thử tích hợp trên môi trường phát triển ở giai đoạn tương ứng.
-- Theo kế hoạch, giai đoạn Photo/Storage sẽ thực hiện hàng đợi IndexedDB, đối chiếu object, dọn ảnh hết hạn, xác minh chứng từ và thu hồi/cấp lại token cùng audit trong một transaction. Gallery hiện vẫn dùng ảnh minh họa trong demo. Các tiêu chí bàn giao ảnh thật của UC02/UC03 còn chờ giai đoạn này.
+| branches, employees, branchAssignments, accounts | `branches`, `employee_accounts`, `branch_memberships` và `auth.users`. Hồ sơ nhân sự, ngày hiệu lực và lịch sử điều chuyển bổ sung ở Phase 6. |
+| roles, permissions, accountRoles, rolePermissions | Năm vai trò cố định, một vai trò hiện hành tại mỗi cơ sở. |
+| shootingRooms, devices | `booths` (đã mở rộng `display_name`, `operational_status` và `kiosk_tokens` ở Phase 3). Thiết bị con và bảo trì chi tiết thuộc Phase 5. |
+| cameraFilters, photoFrames, servicePackages, servicePrices | Đã triển khai ở Phase 3 qua `camera_filters`, `packages`, `package_prices` và snapshot trên `service_orders`. |
+| serviceOrders, paymentTransactions, photoSessions, photoCollections, mediaFiles, printJobs, downloadLinks | Đã triển khai luồng tạo đơn, `payment_attempts`, `payment_anomalies` và cấp lượt nguyên tử ở Phase 3; upload Storage và cấp lại QR thuộc Phase 4. |
+| materialFolders, materials | `media_assets` hiện quản lý tư liệu theo cơ sở. Cây thư mục và phiên bản thuộc Phase 5. |
+| inventoryItems, branchInventories, accessoryUnits, inventoryTransactions | `inventory_items`, `stock_movements`. Ngưỡng tồn, vật tư hỏng và phụ kiện định danh thuộc Phase 5. |
+| workShifts, attendanceRecords | `staff_shifts` và `attendance` (Phase 6). |
+| salaryPolicies, employeeSalaryPolicies, kpiCriteria, policyKpiCriteria, kpiAssessments, payrolls, payrollEntries | `payroll_entries` (Phase 6). |
+| shiftClosings | `shift_closures` (Phase 7). |

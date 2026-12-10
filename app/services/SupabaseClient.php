@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/** Server-side Auth and PostgREST transport. */
+/** Server-side Auth and PostgREST transport for authenticated employees. */
 class SupabaseClient
 {
     private string $origin;
@@ -31,6 +31,14 @@ class SupabaseClient
         return $this->request('/rest/v1/' . $table . '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986), $userToken);
     }
 
+    public function rpc(string $function, string $userToken, array $params = []): array
+    {
+        if (!preg_match('/^[a-z][a-z0-9_]*$/D', $function)) {
+            throw new InvalidArgumentException('Invalid RPC name.');
+        }
+        return $this->request('/rest/v1/rpc/' . $function, $userToken, $params);
+    }
+
     public function password(string $email, string $password): array
     {
         return $this->request('/auth/v1/token?grant_type=password', null, compact('email', 'password'));
@@ -53,12 +61,12 @@ class SupabaseClient
 
     public function branchAccounts(string $token, string $site): array
     {
-        return $this->request('/rest/v1/rpc/branch_accounts', $token, ['site'=>$site]);
+        return $this->request('/rest/v1/rpc/branch_accounts', $token, ['site' => $site]);
     }
 
     public function lockEmployee(string $token, string $email, bool $locked): void
     {
-        $this->request('/rest/v1/rpc/set_employee_lock', $token, ['employee_email'=>$email,'disable'=>$locked]);
+        $this->request('/rest/v1/rpc/set_employee_lock', $token, ['employee_email' => $email, 'disable' => $locked]);
     }
 
     protected function request(string $path, ?string $userToken, ?array $payload = null): array
