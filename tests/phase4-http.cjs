@@ -105,6 +105,25 @@ async function run() {
         const stA = (await call(`/api/kiosk/order-status.php?order_code=${ordA.order_code}`, { cookie: cookieA })).json();
         const sessA = stA.session.code;
 
+        if (process.env.PHASE8_LOAD === '1') {
+            const durations = [];
+            const start = performance.now();
+            const poll = async () => {
+                for (let i = 0; i < 10; i++) {
+                    const sent = performance.now();
+                    const res = await call(`/api/kiosk/order-status.php?order_code=${ordA.order_code}`, { cookie: cookieA });
+                    assert.equal(res.status, 200);
+                    assert.equal(res.json().session.code, sessA);
+                    durations.push(performance.now() - sent);
+                }
+            };
+            await Promise.all(Array.from({ length: 8 }, poll));
+            const elapsed = performance.now() - start;
+            durations.sort((a, b) => a - b);
+            const p95 = durations[Math.ceil(0.95 * durations.length) - 1];
+            console.log(`Order status: 8 clients, ${durations.length} requests, p95 ${p95.toFixed(1)} ms, ${(1000 * durations.length / elapsed).toFixed(1)} req/s`);
+        }
+
         // Invalid binary image rejected (422)
         const badForm = new FormData();
         badForm.append('session_code', sessA);

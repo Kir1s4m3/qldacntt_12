@@ -40,12 +40,12 @@ async function run() {
         { stdio: 'ignore', env: { ...process.env, PHASE3_TEST_STATE: stateFile } }
     );
 
-    const browser = await chromium.launch({
-        headless: true,
-        channel: process.env.BROWSER_CHANNEL || 'msedge',
-    });
-
+    let browser;
     try {
+        browser = await chromium.launch({
+            headless: true,
+            channel: process.env.BROWSER_CHANNEL || 'msedge',
+        });
         for (let i = 0; i < 40; i++) {
             try {
                 const res = await fetch(`${origin}/index.php`);
@@ -132,7 +132,7 @@ async function run() {
         await runPaymentFlow('auto');
         console.log('PASS Phase 3 Kiosk post-payment UX: no popup, QR replaced on paid, amount shown, no visible counter, button click & 5s auto-advance, timers stopped');
     } finally {
-        await browser.close();
+        await browser?.close();
         server.kill();
         await once(server, 'close');
         if (fs.existsSync(stateFile)) fs.unlinkSync(stateFile);

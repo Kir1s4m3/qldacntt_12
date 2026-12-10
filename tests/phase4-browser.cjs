@@ -42,13 +42,13 @@ async function run() {
         { stdio: 'ignore', env: { ...process.env, PHASE4_TEST_STATE: stateFile, PHASE4_STORAGE_DIR: storageDir } }
     );
 
-    const browser = await chromium.launch({
-        headless: true,
-        channel: process.env.BROWSER_CHANNEL || 'msedge',
-        args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
-    });
-
+    let browser;
     try {
+        browser = await chromium.launch({
+            headless: true,
+            channel: process.env.BROWSER_CHANNEL || 'msedge',
+            args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+        });
         for (let i = 0; i < 40; i++) {
             try {
                 const res = await fetch(`${origin}/index.php`);
@@ -238,7 +238,7 @@ async function run() {
         assert.deepEqual(errors, [], 'Zero browser JS errors expected');
         console.log('PASS Phase 4 Playwright E2E: fake webcam, IDB recovery, handoff fail/success guard, dropped-finalize QR recovery, 5/5 QR, 390px mobile Gallery');
     } finally {
-        await browser.close();
+        await browser?.close();
         server.kill();
         await once(server, 'close');
         fs.rmSync(stateFile, { force: true });

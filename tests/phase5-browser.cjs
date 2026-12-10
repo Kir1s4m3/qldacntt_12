@@ -33,12 +33,12 @@ async function run() {
         { stdio: 'ignore', env: { ...process.env, PHASE5_TEST_STATE: stateFile, PHASE5_PHOTO_DIR: photoDir, PHASE5_MEDIA_DIR: mediaDir } }
     );
 
-    const browser = await chromium.launch({
-        headless: true,
-        channel: process.env.BROWSER_CHANNEL || 'msedge',
-    });
-
+    let browser;
     try {
+        browser = await chromium.launch({
+            headless: true,
+            channel: process.env.BROWSER_CHANNEL || 'msedge',
+        });
         for (let i = 0; i < 40; i++) {
             try {
                 if ((await fetch(`${origin}/admin.php`)).status === 200) break;
@@ -134,7 +134,7 @@ async function run() {
         assert.deepEqual(errors, [], 'Zero unexpected JS/HTTP errors expected');
         console.log('PASS Phase 5 Playwright E2E: Owner CRUD (booths, inventory, UC04, media upload), Media role isolation, 390px mobile layout');
     } finally {
-        await browser.close();
+        await browser?.close();
         server.kill();
         await once(server, 'close');
         fs.rmSync(stateFile, { force: true });

@@ -226,3 +226,7 @@ node tests/foundation-db.cjs
 # node tests/ui-smoke.cjs
 # node tests/staff-smoke.cjs
 ```
+
+## Nghiệm thu Phase 8
+
+Chạy `node tests/phase8.cjs` để kiểm tra tích hợp, phân quyền, giao diện và tải cục bộ. Điều kiện môi trường, số liệu đo và nội dung bàn giao nằm trong [hồ sơ Phase 8](docs/PHASE8.md).

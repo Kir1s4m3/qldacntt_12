@@ -1,0 +1,45 @@
+.work-finance-page > .panel {
+    padding: clamp(18px, 2.5vw, 28px);
+    margin-bottom: 20px;
+}
+.work-finance-page > .panel h2,
+.work-finance-page > .panel h3 {
+    margin-top: 0;
+}
+.work-finance-page > .panel form:not(.inline-form) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    align-items: end;
+    gap: 14px;
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fcfafb;
+}
+.work-finance-page > .panel form .field {
+    min-width: 0;
+    margin: 0;
+}
+.work-finance-page > .panel form input:not([type="hidden"]),
+.work-finance-page > .panel form select {
+    width: 100%;
+    min-width: 0;
+}
+.work-finance-page > .panel .table-scroll {
+    min-width: 0;
+    margin: 0;
+}
+.work-finance-page > .panel > ul {
+    padding-left: 1.25rem;
+}
+@media (max-width: 600px) {
+    .work-finance-page > .panel {
+        padding: 16px;
+        margin-bottom: 14px;
+    }
+    .work-finance-page > .panel form:not(.inline-form) {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+        padding: 14px;
+    }
+}

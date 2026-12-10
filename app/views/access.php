@@ -76,7 +76,7 @@ if (!isset($navItems[$page])) {
 }
 
 $stylesheet = 'admin';
-$extraStylesheets = $admin ? [] : ['staff'];
+$extraStylesheets = $admin ? ['work-finance'] : ['staff', 'work-finance'];
 $bodyClass = $admin ? 'admin-body' : 'admin-body staff-body';
 require __DIR__ . '/partials/head.php';
 
@@ -221,7 +221,7 @@ $formatCollectionStatus = static function (array $col): array {
         </div>
     </header>
 
-    <main class="admin-main">
+    <main class="admin-main <?= in_array($page, ['operations','finance'], true) ? 'work-finance-page' : '' ?>">
         <div class="demo-banner">
             <span><strong>Cơ sở đang chọn</strong> · <?= e($currentBranch['name']) ?></span>
         </div>
