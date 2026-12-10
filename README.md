@@ -40,8 +40,8 @@ Xem chi tiết tại [docs/PLAN.md](docs/PLAN.md) và [docs/PROGRESS.md](docs/PR
 
 1. **Chạy Migration Phase 4 trên Supabase:**
    - Mở Supabase Dashboard → **SQL Editor → New query**.
-   - Dán và chạy toàn bộ tệp `database/migrations/002_phase4_photo_storage.sql`.
-   - Migration giữ nguyên tài khoản Auth, đơn hàng và dữ liệu hiện có; bổ sung trạng thái `syncing`, `photo_support`, `audit_logs` mở rộng và các RPC Storage/Gallery/Tra cứu ảnh/Cleanup.
+   - Dán và chạy toàn bộ tệp `database/migrations/002_phase4_photo_storage.sql`, sau đó chạy tiếp tệp `database/migrations/003_phase4_hardening.sql` *(không cần reset database nếu đã chạy `002`)*.
+   - Hai migration giữ nguyên tài khoản Auth, đơn hàng và dữ liệu hiện có; bổ sung trạng thái `syncing`, `photo_support`, `audit_logs` mở rộng, các RPC Storage/Gallery/Tra cứu ảnh/Cleanup và bộ khóa bảo vệ chống upload đè ảnh đã bàn giao / chống upload sau hết hạn / phục hồi QR mất phản hồi.
 
 2. **Kiểm tra Bucket `customer-photos` trên Supabase Storage:**
    - Mở Supabase Dashboard → **Storage**, đảm bảo bucket `customer-photos` đang ở chế độ **Private**. Mọi ảnh đều đi qua Signed URL ngắn hạn do backend tạo từ `SUPABASE_SECRET_KEY`.
@@ -58,6 +58,29 @@ Xem chi tiết tại [docs/PLAN.md](docs/PLAN.md) và [docs/PROGRESS.md](docs/PR
    # Thực thi xóa object hết hạn trong Storage và đánh dấu DB
    & C:\xampp\php\php.exe scripts/cleanup-expired-photos.php --execute
    ```
+
+### Lên lịch dọn ảnh hết hạn tự động
+
+> **Cảnh báo an toàn:** Hệ thống **chưa tự kích hoạt** tác vụ xóa ảnh thật. Luôn chạy thử `--dry-run` và kiểm tra log trước khi bật `--execute` trên dữ liệu thật.
+
+1. **Môi trường phát triển Windows (Task Scheduler trên XAMPP):**
+   - Cách nhanh qua PowerShell (mở quyền Administrator để tạo tác vụ chạy hàng ngày lúc `03:00` với `--dry-run` trước):
+     ```powershell
+     schtasks /Create /TN "PhotoRain_Cleanup_Expired_Photos" /TR "C:\xampp\php\php.exe C:\xampp\htdocs\photobooth\scripts\cleanup-expired-photos.php --dry-run" /SC DAILY /ST 03:00 /F
+     ```
+   - Hoặc cấu hình qua giao diện **Task Scheduler → Create Basic Task**:
+     - **Trigger:** Daily, `03:00` (giờ thấp điểm cửa hàng).
+     - **Program/script:** `C:\xampp\php\php.exe`
+     - **Add arguments:** `C:\xampp\htdocs\photobooth\scripts\cleanup-expired-photos.php --dry-run`
+     - **Start in:** `C:\xampp\htdocs\photobooth`
+   - Khi sẵn sàng dọn ảnh hết hạn thật ở môi trường vận hành, đổi `--dry-run` thành `--execute`.
+
+2. **Môi trường deploy Linux (Cron):**
+   - Mở `crontab -e`, dùng `flock` chống chạy chồng chéo và ghi log ra ngoài thư mục `public/`:
+     ```cron
+     # Chạy thử mỗi ngày lúc 03:15; khi vận hành thật đổi --dry-run thành --execute
+     15 3 * * * /usr/bin/flock -n /var/lock/photorain-cleanup.lock /usr/bin/php /var/www/photobooth/scripts/cleanup-expired-photos.php --dry-run >> /var/log/photorain-cleanup.log 2>&1
+     ```
 
 ---
 
@@ -117,7 +140,7 @@ Xem chi tiết tại [docs/PLAN.md](docs/PLAN.md) và [docs/PROGRESS.md](docs/PR
 $env:PHP_BIN = 'C:\xampp\php\php.exe'
 node tests/phase4-http.cjs
 
-# 3. Kiểm thử Database migration 002 (PGlite 0.6.3)
+# 3. Kiểm thử Database migration 002 + 003 (PGlite 0.6.3)
 $env:PGLITE_MODULE = "$env:TEMP\photorain-pglite\node_modules\@electric-sql\pglite"
 node tests/phase4-db.cjs
 

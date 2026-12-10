@@ -47,7 +47,16 @@ final class GalleryController
                     foreach ((array) ($resolved['files'] ?? []) as $file) {
                         $objectPath = (string) ($file['object_path'] ?? '');
                         $slot = (string) ($file['slot'] ?? '');
-                        if ($objectPath === '' || $storage->verifyObject($objectPath) === null) {
+                        $check = $objectPath !== ''
+                            ? $storage->verifyObjectIntegrity(
+                                $objectPath,
+                                isset($file['mime_type']) ? (string) $file['mime_type'] : null,
+                                isset($file['byte_size']) ? (int) $file['byte_size'] : null,
+                                isset($file['sha256']) ? (string) $file['sha256'] : null,
+                                true
+                            )
+                            : ['ok' => false, 'reason' => 'not_found'];
+                        if (!$check['ok']) {
                             $missingSlots[] = $slot;
                             if (!empty($resolved['collection_id']) && $slot !== '') {
                                 $service->rpc('kiosk_mark_media_missing', [

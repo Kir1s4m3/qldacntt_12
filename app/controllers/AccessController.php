@@ -219,23 +219,36 @@ final class AccessController
                         'p_collection_id' => $selectedCollectionId,
                     ]);
                     if (!empty($detail['found'])) {
-                        $storage = SupabaseStorageClient::fromEnvironment($settings);
-                        $service = SupabaseServiceClient::fromEnvironment($settings);
-                        $missingFound = 0;
-                        foreach ((array) ($detail['files'] ?? []) as $fileRow) {
-                            if (($fileRow['state'] ?? '') === 'stored') {
-                                if ($storage->verifyObject((string) $fileRow['object_path']) === null) {
-                                    $service->rpc('kiosk_mark_media_missing', [
-                                        'p_collection_id' => $selectedCollectionId,
-                                        'p_slot' => (string) $fileRow['slot'],
-                                    ]);
-                                    $missingFound++;
+                        $isExpired = !empty($detail['expired_cleaned_at'])
+                            || (!empty($detail['expires_at']) && strtotime((string) $detail['expires_at']) <= time());
+                        if ($isExpired) {
+                            $message = 'Bộ ảnh đã hết hạn lưu trữ 7 ngày hoặc đã được dọn dẹp, không còn trong phạm vi khôi phục.';
+                        } else {
+                            $storage = SupabaseStorageClient::fromEnvironment($settings);
+                            $service = SupabaseServiceClient::fromEnvironment($settings);
+                            $missingFound = 0;
+                            foreach ((array) ($detail['files'] ?? []) as $fileRow) {
+                                if (($fileRow['state'] ?? '') === 'stored') {
+                                    $check = $storage->verifyObjectIntegrity(
+                                        (string) ($fileRow['object_path'] ?? ''),
+                                        isset($fileRow['mime_type']) ? (string) $fileRow['mime_type'] : null,
+                                        isset($fileRow['byte_size']) ? (int) $fileRow['byte_size'] : null,
+                                        isset($fileRow['sha256']) ? (string) $fileRow['sha256'] : null,
+                                        true
+                                    );
+                                    if (!$check['ok']) {
+                                        $service->rpc('kiosk_mark_media_missing', [
+                                            'p_collection_id' => $selectedCollectionId,
+                                            'p_slot' => (string) $fileRow['slot'],
+                                        ]);
+                                        $missingFound++;
+                                    }
                                 }
                             }
+                            $message = $missingFound > 0
+                                ? "Phát hiện {$missingFound} tệp bị mất hoặc sai lệch checksum/dung lượng trên Storage và đã đánh dấu thiếu để xử lý."
+                                : 'Đã kiểm tra trực tiếp Supabase Storage (tồn tại, MIME, dung lượng, SHA-256): toàn bộ tệp đã lưu đều khớp.';
                         }
-                        $message = $missingFound > 0
-                            ? "Phát hiện {$missingFound} tệp đã bị mất khỏi Storage và đã đánh dấu thiếu để xử lý."
-                            : 'Đã kiểm tra trực tiếp Supabase Storage: toàn bộ tệp đã lưu đều còn nguyên vẹn.';
                     }
                 }
 

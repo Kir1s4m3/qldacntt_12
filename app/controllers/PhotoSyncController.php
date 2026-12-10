@@ -115,6 +115,7 @@ final class PhotoSyncController
                 'p_token_hash' => $tokenHash,
                 'p_session_code' => $sessionCode,
                 'p_slot' => $slot,
+                'p_sha256' => $meta['sha256'],
             ]);
             if (empty($prepared['ok'])) {
                 $err = (string) ($prepared['error'] ?? 'upload_rejected');
@@ -122,6 +123,7 @@ final class PhotoSyncController
                     'kiosk_unpaired', 'invalid_kiosk_token' => 401,
                     'order_not_paid', 'slot_not_entitled' => 403,
                     'session_not_found' => 404,
+                    'collection_expired' => 410,
                     default => 409,
                 };
                 self::sendJson($status, ['ok' => false, 'error' => $err, 'message' => self::errorMessage($err)]);
@@ -129,17 +131,54 @@ final class PhotoSyncController
             }
 
             $objectPath = (string) $prepared['object_path'];
-            $alreadyStoredSameHash = (($prepared['current_state'] ?? '') === 'stored')
-                && (($prepared['current_sha256'] ?? '') === $meta['sha256']);
+            $currentState = (string) ($prepared['current_state'] ?? '');
+            $currentSha = (string) ($prepared['current_sha256'] ?? '');
 
-            $verified = $alreadyStoredSameHash ? $storage->verifyObject($objectPath) : null;
-            if ($verified === null) {
+            if ($currentState === 'stored' && $currentSha !== '' && $currentSha !== $meta['sha256']) {
+                self::sendJson(409, [
+                    'ok' => false,
+                    'error' => 'slot_already_stored',
+                    'message' => self::errorMessage('slot_already_stored'),
+                ]);
+                return;
+            }
+            if ($currentState === 'missing' && $currentSha !== '' && $currentSha !== $meta['sha256']) {
+                self::sendJson(409, [
+                    'ok' => false,
+                    'error' => 'slot_checksum_mismatch',
+                    'message' => self::errorMessage('slot_checksum_mismatch'),
+                ]);
+                return;
+            }
+
+            $existingValid = false;
+            if ($currentState === 'stored' && $currentSha === $meta['sha256']) {
+                $existingCheck = $storage->verifyObjectIntegrity(
+                    $objectPath,
+                    $meta['mime_type'],
+                    $meta['byte_size'],
+                    $meta['sha256'],
+                    true
+                );
+                $existingValid = $existingCheck['ok'];
+            }
+
+            $uploadedNewObject = false;
+            if (!$existingValid) {
                 $storage->uploadObject($objectPath, $binary, $meta['mime_type']);
-                $verified = $storage->verifyObject($objectPath);
-                if ($verified === null) {
+                $uploadedNewObject = true;
+                $check = $storage->verifyObjectIntegrity(
+                    $objectPath,
+                    $meta['mime_type'],
+                    $meta['byte_size'],
+                    $meta['sha256'],
+                    true
+                );
+                if (!$check['ok']) {
                     self::sendJson(502, [
                         'ok' => false,
                         'error' => 'storage_verification_failed',
+                        'reason' => $check['reason'],
                         'message' => 'Không xác minh được tệp trên Storage sau khi tải lên.',
                     ]);
                     return;
@@ -155,7 +194,19 @@ final class PhotoSyncController
                 'p_sha256' => $meta['sha256'],
             ]);
             if (empty($confirmed['ok'])) {
-                self::sendJson(409, ['ok' => false, 'error' => (string) ($confirmed['error'] ?? 'confirm_failed')]);
+                $err = (string) ($confirmed['error'] ?? 'confirm_failed');
+                if ($err === 'collection_expired' && $uploadedNewObject) {
+                    try {
+                        $storage->deleteObjects([$objectPath]);
+                    } catch (Throwable $ignored) {
+                        // Best-effort orphan rollback when expiry/cleanup wins the race.
+                    }
+                }
+                self::sendJson($err === 'collection_expired' ? 410 : 409, [
+                    'ok' => false,
+                    'error' => $err,
+                    'message' => self::errorMessage($err),
+                ]);
                 return;
             }
             self::sendJson(200, $confirmed);
@@ -189,6 +240,7 @@ final class PhotoSyncController
         $frameColor = trim((string) ($body['frame_color'] ?? '#ffffff'));
         $caption = (string) ($body['caption'] ?? '');
         $queuePrint = array_key_exists('queue_print', $body) ? (bool) $body['queue_print'] : true;
+        $recoverLostQr = !empty($body['recover_lost_qr']);
 
         $downloadToken = KioskAuth::generateToken();
         $downloadTokenHash = KioskAuth::hashToken($downloadToken);
@@ -203,6 +255,7 @@ final class PhotoSyncController
                 'p_caption' => $caption,
                 'p_download_token_hash' => $downloadTokenHash,
                 'p_queue_print' => $queuePrint,
+                'p_recover_lost_qr' => $recoverLostQr,
             ]);
             if (empty($res['ok'])) {
                 $err = (string) ($res['error'] ?? 'finalize_failed');
@@ -210,9 +263,10 @@ final class PhotoSyncController
                     'kiosk_unpaired', 'invalid_kiosk_token' => 401,
                     'order_not_paid' => 403,
                     'session_not_found' => 404,
+                    'collection_expired' => 410,
                     default => 409,
                 };
-                self::sendJson($status, ['ok' => false, 'error' => $err]);
+                self::sendJson($status, ['ok' => false, 'error' => $err, 'message' => self::errorMessage($err)]);
                 return;
             }
             if (!empty($res['complete']) && !empty($res['link_issued'])) {
@@ -252,7 +306,13 @@ final class PhotoSyncController
             ]);
             if (empty($res['ok'])) {
                 $err = (string) ($res['error'] ?? 'handoff_failed');
-                self::sendJson($err === 'kiosk_unpaired' ? 401 : 404, ['ok' => false, 'error' => $err]);
+                $status = match ($err) {
+                    'kiosk_unpaired', 'invalid_kiosk_token' => 401,
+                    'session_not_found' => 404,
+                    'collection_expired' => 410,
+                    default => 409,
+                };
+                self::sendJson($status, ['ok' => false, 'error' => $err, 'message' => self::errorMessage($err)]);
                 return;
             }
             self::sendJson(200, $res);
@@ -288,6 +348,10 @@ final class PhotoSyncController
             'order_not_paid' => 'Đơn hàng chưa được xác nhận thanh toán.',
             'session_cancelled' => 'Lượt chụp đã bị hủy.',
             'session_not_found' => 'Không tìm thấy lượt chụp trên máy này.',
+            'collection_expired' => 'Bộ ảnh đã hết hạn lưu trữ 7 ngày hoặc đã được dọn dẹp.',
+            'slot_already_stored' => 'Ảnh tại vị trí này đã được bàn giao đủ, không thể ghi đè nội dung khác.',
+            'slot_checksum_mismatch' => 'Bản ảnh khôi phục không khớp mã kiểm tra (SHA-256) của ảnh gốc.',
+            'invalid_issue' => 'Trạng thái bàn giao không hợp lệ.',
             default => 'Không thể đồng bộ ảnh. Vui lòng thử lại.',
         };
     }

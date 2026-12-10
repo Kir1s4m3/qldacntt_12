@@ -43,6 +43,17 @@ final class Phase4FixtureStorageClient extends SupabaseStorageClient
         return is_array($meta) ? $meta : ['size' => filesize($target)];
     }
 
+    public function downloadObject(string $objectPath): ?string
+    {
+        $clean = self::validateObjectPath($objectPath);
+        $target = $this->storageDir . '/' . str_replace('/', '_', $clean);
+        if (!is_file($target)) {
+            return null;
+        }
+        $data = @file_get_contents($target);
+        return is_string($data) ? $data : null;
+    }
+
     public function createSignedUrl(string $objectPath, int $expiresIn = 300, ?string $downloadName = null): string
     {
         $clean = self::validateObjectPath($objectPath);
@@ -102,6 +113,9 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
                 'files' => [],
                 'links' => [],
                 'prints' => [],
+                'audit_logs' => [],
+                'force_handoff_fail' => false,
+                'drop_next_finalize' => false,
             ];
             file_put_contents($this->stateFile, json_encode($init, JSON_THROW_ON_ERROR));
         }
@@ -354,6 +368,7 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
                         'caption' => $col['caption'],
                         'first_completed_at' => $col['first_completed_at'],
                         'expires_at' => $col['expires_at'],
+                        'expired_cleaned_at' => $col['expired_cleaned_at'],
                         'recovery_issue' => $col['recovery_issue'],
                         'required_files' => $req,
                         'stored_files' => $stored,
@@ -389,17 +404,43 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
             }
             $sessCode = (string) $p['p_session_code'];
             $slot = (string) $p['p_slot'];
+            $reqSha = isset($p['p_sha256']) ? (string) $p['p_sha256'] : null;
             foreach ($state['sessions'] as $ordCode => $s) {
                 if ($s['code'] === $sessCode && $s['booth_id'] === $booth['booth_id']) {
+                    if ($s['status'] === 'cancelled') {
+                        return ['ok' => false, 'error' => 'session_cancelled'];
+                    }
                     if ($state['orders'][$ordCode]['status'] !== 'paid') {
                         return ['ok' => false, 'error' => 'order_not_paid'];
+                    }
+                    $col = $state['collections'][$s['collection_id']];
+                    if ($col['expired_cleaned_at'] !== null || ($col['expires_at'] !== null && strtotime($col['expires_at']) <= time())) {
+                        return ['ok' => false, 'error' => 'collection_expired'];
                     }
                     $key = $s['collection_id'] . '/' . $slot;
                     if (!isset($state['files'][$key])) {
                         return ['ok' => false, 'error' => 'slot_not_entitled'];
                     }
                     $f = $state['files'][$key];
-                    return ['ok' => true, 'collection_id' => $s['collection_id'], 'position' => $f['position'], 'slot' => $slot, 'bucket' => 'customer-photos', 'object_path' => $f['object_path'], 'current_state' => $f['state'], 'current_sha256' => $f['sha256']];
+                    if ($f['state'] === 'stored' && $reqSha !== null && $reqSha !== '' && $f['sha256'] !== null && $f['sha256'] !== $reqSha) {
+                        return ['ok' => false, 'error' => 'slot_already_stored'];
+                    }
+                    if ($f['state'] === 'missing' && $reqSha !== null && $reqSha !== '' && $f['sha256'] !== null && $f['sha256'] !== $reqSha) {
+                        return ['ok' => false, 'error' => 'slot_checksum_mismatch'];
+                    }
+                    return [
+                        'ok' => true,
+                        'collection_id' => $s['collection_id'],
+                        'position' => $f['position'],
+                        'slot' => $slot,
+                        'bucket' => 'customer-photos',
+                        'object_path' => $f['object_path'],
+                        'current_state' => $f['state'],
+                        'current_sha256' => $f['sha256'],
+                        'current_mime_type' => $f['mime_type'],
+                        'current_byte_size' => $f['byte_size'],
+                        'expires_at' => $col['expires_at'],
+                    ];
                 }
             }
             return ['ok' => false, 'error' => 'session_not_found'];
@@ -411,25 +452,46 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
             }
             $sessCode = (string) $p['p_session_code'];
             $slot = (string) $p['p_slot'];
+            $sha = (string) ($p['p_sha256'] ?? '');
             foreach ($state['sessions'] as $ordCode => $s) {
                 if ($s['code'] === $sessCode && $s['booth_id'] === $booth['booth_id']) {
+                    if ($s['status'] === 'cancelled') {
+                        return ['ok' => false, 'error' => 'session_cancelled'];
+                    }
+                    if ($state['orders'][$ordCode]['status'] !== 'paid') {
+                        return ['ok' => false, 'error' => 'order_not_paid'];
+                    }
                     $colId = $s['collection_id'];
+                    $col = &$state['collections'][$colId];
+                    if ($col['expired_cleaned_at'] !== null || ($col['expires_at'] !== null && strtotime($col['expires_at']) <= time())) {
+                        return ['ok' => false, 'error' => 'collection_expired'];
+                    }
                     $key = $colId . '/' . $slot;
                     if (!isset($state['files'][$key])) {
                         return ['ok' => false, 'error' => 'slot_not_entitled'];
                     }
-                    $state['files'][$key]['state'] = 'stored';
-                    $state['files'][$key]['mime_type'] = $p['p_mime_type'];
-                    $state['files'][$key]['byte_size'] = $p['p_byte_size'];
-                    $state['files'][$key]['sha256'] = $p['p_sha256'];
-                    $state['files'][$key]['verified_at'] = gmdate(DateTimeInterface::ATOM);
+                    $curState = $state['files'][$key]['state'];
+                    $curSha = $state['files'][$key]['sha256'];
+                    if ($curState === 'stored' && $curSha !== null && $curSha !== $sha) {
+                        return ['ok' => false, 'error' => 'slot_already_stored'];
+                    }
+                    if ($curState === 'missing' && $curSha !== null && $curSha !== $sha) {
+                        return ['ok' => false, 'error' => 'slot_checksum_mismatch'];
+                    }
+                    if ($curState !== 'stored') {
+                        $state['files'][$key]['state'] = 'stored';
+                        $state['files'][$key]['mime_type'] = $p['p_mime_type'];
+                        $state['files'][$key]['byte_size'] = $p['p_byte_size'];
+                        $state['files'][$key]['sha256'] = $sha;
+                        $state['files'][$key]['verified_at'] = gmdate(DateTimeInterface::ATOM);
+                    }
 
                     [, $req, $stored, $missing, $pStatus] = $this->computeProgress($state, $colId);
                     if ($pStatus === 'complete') {
                         $now = time();
-                        $state['collections'][$colId]['first_completed_at'] ??= gmdate(DateTimeInterface::ATOM, $now);
-                        $state['collections'][$colId]['expires_at'] ??= gmdate(DateTimeInterface::ATOM, $now + 168 * 3600);
-                        $state['collections'][$colId]['recovery_issue'] = null;
+                        $col['first_completed_at'] ??= gmdate(DateTimeInterface::ATOM, $now);
+                        $col['expires_at'] ??= gmdate(DateTimeInterface::ATOM, $now + 168 * 3600);
+                        $col['recovery_issue'] = null;
                     }
                     return [
                         'ok' => true,
@@ -439,8 +501,8 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
                         'stored_files' => $stored,
                         'missing_slots' => $missing,
                         'progress_status' => $pStatus,
-                        'first_completed_at' => $state['collections'][$colId]['first_completed_at'],
-                        'expires_at' => $state['collections'][$colId]['expires_at'],
+                        'first_completed_at' => $col['first_completed_at'],
+                        'expires_at' => $col['expires_at'],
                     ];
                 }
             }
@@ -452,10 +514,15 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
                 return ['ok' => false, 'error' => 'kiosk_unpaired'];
             }
             $sessCode = (string) $p['p_session_code'];
+            $recoverLostQr = !empty($p['p_recover_lost_qr']);
             foreach ($state['sessions'] as $ordCode => &$s) {
                 if ($s['code'] === $sessCode && $s['booth_id'] === $booth['booth_id']) {
                     $colId = $s['collection_id'];
                     $ord = $state['orders'][$ordCode];
+                    if ($state['collections'][$colId]['expired_cleaned_at'] !== null
+                        || ($state['collections'][$colId]['expires_at'] !== null && strtotime($state['collections'][$colId]['expires_at']) <= time())) {
+                        return ['ok' => false, 'error' => 'collection_expired'];
+                    }
                     $state['collections'][$colId]['frame_color'] = $p['p_frame_color'];
                     $state['collections'][$colId]['caption'] = substr((string) $p['p_caption'], 0, 48);
 
@@ -468,14 +535,21 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
                     }
 
                     [, $req, $stored, $missing, $pStatus] = $this->computeProgress($state, $colId);
-                    if ($pStatus === 'complete') {
+                    if ($pStatus === 'complete' && $state['collections'][$colId]['expires_at'] !== null) {
                         $existingLink = false;
+                        $linkCount = 0;
+                        $maxIssued = 0;
                         foreach ($state['links'] as $l) {
-                            if ($l['collection_id'] === $colId && $l['revoked_at'] === null) {
-                                $existingLink = true;
+                            if ($l['collection_id'] === $colId) {
+                                $linkCount++;
+                                $maxIssued = max($maxIssued, strtotime($l['issued_at']));
+                                if ($l['revoked_at'] === null) {
+                                    $existingLink = true;
+                                }
                             }
                         }
                         $linkIssued = false;
+                        $linkRecovered = false;
                         if (!$existingLink && !empty($p['p_download_token_hash'])) {
                             $state['links'][$p['p_download_token_hash']] = [
                                 'collection_id' => $colId,
@@ -485,13 +559,74 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
                                 'revoked_at' => null,
                             ];
                             $linkIssued = true;
+                        } elseif ($existingLink && $recoverLostQr && !empty($p['p_download_token_hash'])) {
+                            $hasStaffReissue = false;
+                            foreach ($state['audit_logs'] ?? [] as $al) {
+                                if (($al['collection_id'] ?? '') === $colId && ($al['event'] ?? '') === 'gallery_link_reissued') {
+                                    $hasStaffReissue = true;
+                                }
+                            }
+                            $isLatestBoothSession = true;
+                            $myIssued = strtotime($s['issued_at']);
+                            foreach ($state['sessions'] as $otherSess) {
+                                if ($otherSess['booth_id'] === $s['booth_id'] && strtotime($otherSess['issued_at']) > $myIssued) {
+                                    $isLatestBoothSession = false;
+                                }
+                            }
+                            if (!$hasStaffReissue && $linkCount <= 2 && $maxIssued >= time() - 600 && $isLatestBoothSession) {
+                                $nowIso = gmdate(DateTimeInterface::ATOM);
+                                foreach ($state['links'] as &$lnk) {
+                                    if ($lnk['collection_id'] === $colId && $lnk['revoked_at'] === null) {
+                                        $lnk['revoked_at'] = $nowIso;
+                                    }
+                                }
+                                unset($lnk);
+                                $state['links'][$p['p_download_token_hash']] = [
+                                    'collection_id' => $colId,
+                                    'token_hash' => $p['p_download_token_hash'],
+                                    'issued_at' => $nowIso,
+                                    'expires_at' => $state['collections'][$colId]['expires_at'],
+                                    'revoked_at' => null,
+                                ];
+                                $linkIssued = true;
+                                $linkRecovered = true;
+                            }
                         }
                         $s['status'] = 'completed';
                         $s['completed_at'] ??= gmdate(DateTimeInterface::ATOM);
-                        return ['ok' => true, 'complete' => true, 'link_issued' => $linkIssued, 'link_already_exists' => $existingLink, 'session_status' => 'completed', 'collection_id' => $colId, 'required_files' => $req, 'stored_files' => $stored, 'missing_slots' => [], 'expires_at' => $state['collections'][$colId]['expires_at'], 'print_job' => $state['prints'][$sessCode] ?? null];
+                        return [
+                            'ok' => true,
+                            'complete' => true,
+                            'order_code' => $ord['code'],
+                            'session_code' => $s['code'],
+                            'link_issued' => $linkIssued,
+                            'link_already_exists' => $existingLink,
+                            'link_recovered' => $linkRecovered,
+                            'session_status' => 'completed',
+                            'collection_id' => $colId,
+                            'required_files' => $req,
+                            'stored_files' => $stored,
+                            'missing_slots' => [],
+                            'expires_at' => $state['collections'][$colId]['expires_at'],
+                            'print_job' => $state['prints'][$sessCode] ?? null,
+                        ];
                     }
                     $s['status'] = 'syncing';
-                    return ['ok' => true, 'complete' => false, 'link_issued' => false, 'session_status' => 'syncing', 'collection_id' => $colId, 'required_files' => $req, 'stored_files' => $stored, 'missing_slots' => $missing, 'print_job' => $state['prints'][$sessCode] ?? null];
+                    return [
+                        'ok' => true,
+                        'complete' => false,
+                        'order_code' => $ord['code'],
+                        'session_code' => $s['code'],
+                        'link_issued' => false,
+                        'link_already_exists' => false,
+                        'link_recovered' => false,
+                        'session_status' => 'syncing',
+                        'collection_id' => $colId,
+                        'required_files' => $req,
+                        'stored_files' => $stored,
+                        'missing_slots' => $missing,
+                        'print_job' => $state['prints'][$sessCode] ?? null,
+                    ];
                 }
             }
             return ['ok' => false, 'error' => 'session_not_found'];
@@ -501,6 +636,10 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
             $sessCode = (string) $p['p_session_code'];
             foreach ($state['sessions'] as &$s) {
                 if ($s['code'] === $sessCode && $s['booth_id'] === $booth['booth_id']) {
+                    $col = $state['collections'][$s['collection_id']];
+                    if ($col['expired_cleaned_at'] !== null || ($col['expires_at'] !== null && strtotime($col['expires_at']) <= time())) {
+                        return ['ok' => false, 'error' => 'collection_expired'];
+                    }
                     $state['collections'][$s['collection_id']]['recovery_issue'] = $p['p_issue'];
                     $s['status'] = 'completed';
                     return ['ok' => true, 'session_code' => $sessCode];
@@ -512,8 +651,12 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
         if ($fn === 'kiosk_mark_media_missing') {
             $colId = (string) $p['p_collection_id'];
             $slot = (string) $p['p_slot'];
+            $col = $state['collections'][$colId] ?? null;
+            if ($col && ($col['expired_cleaned_at'] !== null || ($col['expires_at'] !== null && strtotime($col['expires_at']) <= time()))) {
+                return [];
+            }
             $key = $colId . '/' . $slot;
-            if (isset($state['files'][$key])) {
+            if (isset($state['files'][$key]) && $state['files'][$key]['state'] === 'stored') {
                 $state['files'][$key]['state'] = 'missing';
             }
             return [];
@@ -656,6 +799,59 @@ if ($path === '/__test/expire-collection') {
     exit;
 }
 
+if ($path === '/__test/clean-collection') {
+    $colId = (string) ($_GET['id'] ?? '');
+    $st = $service->loadState();
+    $past = gmdate(DateTimeInterface::ATOM, time() - 3600);
+    $st['collections'][$colId]['expires_at'] = $past;
+    $st['collections'][$colId]['expired_cleaned_at'] = gmdate(DateTimeInterface::ATOM);
+    $service->saveState($st);
+    echo 'cleaned';
+    exit;
+}
+
+if ($path === '/__test/corrupt-object') {
+    $objPath = SupabaseStorageClient::validateObjectPath((string) ($_GET['path'] ?? ''));
+    $mode = (string) ($_GET['mode'] ?? 'bytes');
+    $target = $storageDir . '/' . str_replace('/', '_', $objPath);
+    if (!is_file($target)) {
+        http_response_code(404);
+        exit;
+    }
+    $bytes = (string) file_get_contents($target);
+    $meta = @json_decode((string) @file_get_contents($target . '.meta.json'), true) ?: [];
+    if ($mode === 'bytes' && strlen($bytes) > 0) {
+        $bytes[strlen($bytes) - 1] = chr((ord($bytes[strlen($bytes) - 1]) + 1) % 256);
+        file_put_contents($target, $bytes);
+    } elseif ($mode === 'size') {
+        $bytes .= "\x00";
+        file_put_contents($target, $bytes);
+        $meta['size'] = strlen($bytes);
+        file_put_contents($target . '.meta.json', json_encode($meta));
+    } elseif ($mode === 'mime') {
+        $meta['mime_type'] = 'image/webp';
+        file_put_contents($target . '.meta.json', json_encode($meta));
+    }
+    echo 'corrupted';
+    exit;
+}
+
+if ($path === '/__test/force-handoff-fail') {
+    $st = $service->loadState();
+    $st['force_handoff_fail'] = (($_GET['on'] ?? '0') === '1');
+    $service->saveState($st);
+    echo 'ok';
+    exit;
+}
+
+if ($path === '/__test/drop-next-finalize') {
+    $st = $service->loadState();
+    $st['drop_next_finalize'] = (($_GET['on'] ?? '0') === '1');
+    $service->saveState($st);
+    echo 'ok';
+    exit;
+}
+
 if ($path === '/' || $path === '/index.php') {
     $kioskSettings = [
         'mode' => 'auth',
@@ -701,6 +897,36 @@ if ($path === '/gallery.php') {
     exit;
 }
 
+if ($path === '/api/kiosk/finalize-session.php') {
+    $st = $service->loadState();
+    if (!empty($st['drop_next_finalize'])) {
+        ob_start();
+        PhotoSyncController::finalizeSession($settings, $service);
+        ob_end_clean();
+        $stAfter = $service->loadState();
+        $stAfter['drop_next_finalize'] = false;
+        $service->saveState($stAfter);
+        http_response_code(503);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => false, 'error' => 'dropped_response', 'message' => 'Mất phản hồi mô phỏng sau khi chốt QR.']);
+        exit;
+    }
+    PhotoSyncController::finalizeSession($settings, $service);
+    exit;
+}
+
+if ($path === '/api/kiosk/handoff-recovery.php') {
+    $st = $service->loadState();
+    if (!empty($st['force_handoff_fail'])) {
+        http_response_code(503);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => false, 'error' => 'forced_handoff_failure', 'message' => 'Lỗi máy chủ mô phỏng khi giải phóng máy.']);
+        exit;
+    }
+    PhotoSyncController::handoffRecovery($settings, $service);
+    exit;
+}
+
 match ($path) {
     '/api/kiosk/pair.php' => KioskApiController::pair($settings, $service),
     '/api/kiosk/catalog.php' => KioskApiController::catalog($settings, $service),
@@ -710,8 +936,6 @@ match ($path) {
     '/api/kiosk/active-session.php' => PhotoSyncController::activeSession($settings, $service),
     '/api/kiosk/session-progress.php' => PhotoSyncController::sessionProgress($settings, $service),
     '/api/kiosk/upload-photo.php' => PhotoSyncController::uploadPhoto($settings, $service, $storage),
-    '/api/kiosk/finalize-session.php' => PhotoSyncController::finalizeSession($settings, $service),
-    '/api/kiosk/handoff-recovery.php' => PhotoSyncController::handoffRecovery($settings, $service),
     '/api/gallery/download.php' => GalleryApiController::download($settings, $service, $storage),
     '/api/payment/vnpay-ipn.php' => PaymentController::handleIpn($settings, $service, $vnpay),
     '/payment-return.php' => PaymentController::handleReturn($settings, $service, $vnpay, $config),

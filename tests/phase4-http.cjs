@@ -12,6 +12,11 @@ const VALID_PNG = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADklEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
     'base64'
 );
+// Distinct valid 1x1 PNG with different SHA-256 for overwrite/recovery mismatch tests.
+const ALT_PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64'
+);
 
 function signVnpay(params) {
     const clean = {};
@@ -133,15 +138,61 @@ async function run() {
         assert.equal(retryUp.status, 200);
         assert.equal(retryUp.json().stored_files, 5);
 
-        // Finalize returns gallery_url with APP_URL
-        const finA = (await call('/api/kiosk/finalize-session.php', {
+        // Finalize with dropped HTTP response simulation -> server committed link 1 but client missed it!
+        // Retrying with recover_lost_qr=true revokes unreceived link 1 and returns a fresh working gallery_url.
+        await call('/__test/drop-next-finalize?on=1');
+        const droppedFin = await call('/api/kiosk/finalize-session.php', {
             method: 'POST',
             cookie: cookieA,
             body: { session_code: sessA, frame_color: '#f2d8df', caption: 'Phase 4', queue_print: true },
+        });
+        assert.equal(droppedFin.status, 503);
+
+        const finA = (await call('/api/kiosk/finalize-session.php', {
+            method: 'POST',
+            cookie: cookieA,
+            body: { session_code: sessA, frame_color: '#f2d8df', caption: 'Phase 4', queue_print: true, recover_lost_qr: true },
         })).json();
         assert.equal(finA.complete, true);
+        assert.equal(finA.link_recovered, true);
         assert.ok(finA.gallery_url.startsWith(`${origin}/gallery.php?token=`));
         const tokenA = new URL(finA.gallery_url).searchParams.get('token');
+
+        // Stored overwrite guard: uploading different ALT_PNG to already-stored shot_3 returns 409 slot_already_stored!
+        const owFd = new FormData();
+        owFd.append('session_code', sessA);
+        owFd.append('slot', 'shot_3');
+        owFd.append('file', new Blob([ALT_PNG], { type: 'image/png' }), 'shot_3.png');
+        const owRes = await call('/api/kiosk/upload-photo.php', { method: 'POST', cookie: cookieA, formData: owFd });
+        assert.equal(owRes.status, 409);
+        assert.equal(owRes.json().error, 'slot_already_stored');
+
+        // Verify original Storage bytes of shot_3 were untouched.
+        const origDl = await call(`/api/gallery/download.php?token=${tokenA}&slot=shot_3&format=json`);
+        assert.equal(origDl.status, 200);
+        const origStoredUrl = new URL(origDl.json().url);
+        const origBytes = Buffer.from(await (await fetch(origStoredUrl)).arrayBuffer());
+        assert.equal(Buffer.compare(origBytes, VALID_PNG), 0);
+
+        // 1-byte tamper on Storage keeping identical size & MIME -> Gallery detects checksum mismatch!
+        await call(`/__test/corrupt-object?path=${encodeURIComponent(finA.collection_id + '/2')}&mode=bytes`);
+        const corruptGal = await call(`/gallery.php?token=${tokenA}`);
+        assert.match(corruptGal.text, /"state":"missing_storage"/);
+
+        // Restore shot_2 with wrong PNG -> 409 slot_checksum_mismatch; then with original VALID_PNG -> 200 & Gallery ready!
+        const mismatchFd = new FormData();
+        mismatchFd.append('session_code', sessA);
+        mismatchFd.append('slot', 'shot_2');
+        mismatchFd.append('file', new Blob([ALT_PNG], { type: 'image/png' }), 'shot_2.png');
+        const misRes = await call('/api/kiosk/upload-photo.php', { method: 'POST', cookie: cookieA, formData: mismatchFd });
+        assert.equal(misRes.status, 409);
+        assert.equal(misRes.json().error, 'slot_checksum_mismatch');
+
+        const fixFd = new FormData();
+        fixFd.append('session_code', sessA);
+        fixFd.append('slot', 'shot_2');
+        fixFd.append('file', new Blob([VALID_PNG], { type: 'image/png' }), 'shot_2.png');
+        assert.equal((await call('/api/kiosk/upload-photo.php', { method: 'POST', cookie: cookieA, formData: fixFd })).status, 200);
 
         // Gallery ready renders JSON state=ready with 5 files, NO sample-friends.jpg!
         const galPage = await call(`/gallery.php?token=${tokenA}`);
@@ -205,13 +256,35 @@ async function run() {
         assert.match(badGal.text, /"state":"invalid"/);
         assert.equal(badGal.text.includes('sample-friends.jpg'), false);
 
-        // Expire collection B and verify expired state + download blocked (410)
-        await call(`/__test/expire-collection?id=${encodeURIComponent(finB.collection_id)}`);
+        // Expire & clean collection B and verify upload, finalize, handoff reject (410 collection_expired) & Gallery is expired (410)
+        await call(`/__test/clean-collection?id=${encodeURIComponent(finB.collection_id)}`);
         const expGal = await call(`/gallery.php?token=${tokenB}`);
         assert.match(expGal.text, /"state":"expired"/);
         assert.equal((await call(`/api/gallery/download.php?token=${tokenB}&slot=final`)).status, 410);
 
-        console.log('PASS Phase 4 HTTP integration: Storage upload/verify, 5/5 & 1/1 entitlement, missing object detection, Gallery states, signed download, cross-kiosk isolation');
+        const expUpFd = new FormData();
+        expUpFd.append('session_code', sessB);
+        expUpFd.append('slot', 'final');
+        expUpFd.append('file', new Blob([VALID_PNG], { type: 'image/png' }), 'final.png');
+        const expUp = await call('/api/kiosk/upload-photo.php', { method: 'POST', cookie: cookieB, formData: expUpFd });
+        assert.equal(expUp.status, 410);
+        assert.equal(expUp.json().error, 'collection_expired');
+
+        const expFin = await call('/api/kiosk/finalize-session.php', {
+            method: 'POST',
+            cookie: cookieB,
+            body: { session_code: sessB, frame_color: '#ffffff', caption: '' },
+        });
+        assert.equal(expFin.status, 410);
+
+        const expHandoff = await call('/api/kiosk/handoff-recovery.php', {
+            method: 'POST',
+            cookie: cookieB,
+            body: { session_code: sessB, issue: 'awaiting_kiosk' },
+        });
+        assert.equal(expHandoff.status, 410);
+
+        console.log('PASS Phase 4 HTTP integration: Storage integrity/checksum, overwrite protection, lost-finalize QR recovery, expiry guard, 5/5 & 1/1, Gallery & isolation');
     } finally {
         server.kill();
         await once(server, 'close');

@@ -31,8 +31,8 @@ final class PhotoValidator
         if (class_exists('finfo')) {
             $finfo = new finfo(FILEINFO_MIME_TYPE);
             $detected = (string) $finfo->buffer($binary);
-            if (!in_array($detected, self::ALLOWED_MIMES, true)) {
-                throw new InvalidArgumentException('Định dạng MIME thực tế không hợp lệ.');
+            if ($detected !== $mime) {
+                throw new InvalidArgumentException('Định dạng MIME thực tế không khớp nội dung ảnh.');
             }
         }
 

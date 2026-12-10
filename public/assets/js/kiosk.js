@@ -17,6 +17,7 @@ let countdownTimer = null;
 let autoAdvanceTimer = null;
 let pollAttempts = 0;
 let syncInProgress = false;
+let handoffBusy = false;
 let cameraDisconnected = false;
 
 const defaultCameraId = () => config.cameras[0]?.id ?? '';
@@ -809,10 +810,16 @@ function captureScreen() {
             </div>
             <p class="shot-count" id="shot-count">
                 Mã lượt chụp: <strong>${e(state.sessionCode || '')}</strong> · Đã lưu tạm ${capturedCount}/${totalShots} ảnh trên máy chụp.
-            </p>`;
+            </p>
+            <div style="text-align:center;margin-top:8px;">
+                <button id="skip-capture-test" type="button" class="button button-quiet button-small" style="font-size:0.8rem;opacity:0.75;">
+                    Bỏ qua chụp (tạo ${totalShots} ảnh ngẫu nhiên)
+                </button>
+            </div>`;
 
     content.querySelector('#enable-camera').onclick = enableCamera;
     content.querySelector('#start-capture').onclick = takePhotos;
+    content.querySelector('#skip-capture-test').onclick = skipCaptureWithRandomPhotos;
     enableCamera();
 }
 
@@ -880,6 +887,78 @@ function canvasToBlob(canvas, type, quality) {
             quality
         );
     });
+}
+
+async function generateRandomShotBlob(shotNumber, totalShots) {
+    const palettes = [
+        ['#8d2036', '#f2b8c6', '#fff5f7'],
+        ['#2b4c7e', '#92b4ec', '#eef4ff'],
+        ['#2d6a4f', '#95d5b2', '#f1faee'],
+        ['#6b3e99', '#cdb4db', '#faf5ff'],
+        ['#b5542b', '#f4a261', '#fff8f0'],
+        ['#4a3f35', '#d5bdaf', '#faf7f2'],
+    ];
+    const [c1, c2, c3] = palettes[Math.floor(Math.random() * palettes.length)];
+    const canvas = document.createElement('canvas');
+    canvas.width = 800;
+    canvas.height = 600;
+    const ctx = canvas.getContext('2d');
+    ctx.filter = currentCamera().filter;
+
+    const grad = ctx.createLinearGradient(
+        Math.random() * 250,
+        Math.random() * 200,
+        550 + Math.random() * 250,
+        400 + Math.random() * 200
+    );
+    grad.addColorStop(0, c1);
+    grad.addColorStop(0.55, c2);
+    grad.addColorStop(1, c3);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 800, 600);
+
+    for (let i = 0; i < 8; i++) {
+        ctx.save();
+        ctx.globalAlpha = 0.14 + Math.random() * 0.18;
+        ctx.fillStyle = i % 2 === 0 ? '#ffffff' : c1;
+        ctx.beginPath();
+        ctx.arc(
+            60 + Math.random() * 680,
+            60 + Math.random() * 480,
+            25 + Math.random() * 85,
+            0,
+            Math.PI * 2
+        );
+        ctx.fill();
+        ctx.restore();
+    }
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+    ctx.fillRect(48, 48, 704, 504);
+    ctx.fillStyle = c1;
+    ctx.fillRect(48, 48, 704, 88);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 30px Arial';
+    ctx.fillText('PHOTO RAIN · TEST SHOT', 400, 102);
+
+    ctx.fillStyle = '#2d1c22';
+    ctx.font = 'bold 52px Arial';
+    ctx.fillText(`SHOT #0${shotNumber} / 0${totalShots}`, 400, 270);
+
+    const hexTag = Math.random().toString(16).slice(2, 8).toUpperCase();
+    ctx.font = '24px Arial';
+    ctx.fillText(`Lượt chụp: ${state.sessionCode || ''}`, 400, 345);
+    ctx.font = '18px Arial';
+    ctx.fillStyle = '#6c5860';
+    ctx.fillText(
+        `${new Date().toLocaleTimeString('vi-VN')} · #${hexTag}`,
+        400,
+        410
+    );
+
+    return canvasToBlob(canvas, 'image/jpeg', 0.9);
 }
 
 async function takePhotos() {
@@ -996,6 +1075,49 @@ async function takePhotos() {
     }
 }
 
+async function skipCaptureWithRandomPhotos() {
+    if (state.busy || !state.paid || !state.sessionCode) return;
+    state.busy = true;
+    content.querySelectorAll('button').forEach((button) => (button.disabled = true));
+    const totalShots = captureCount();
+
+    try {
+        const res = await fetch('api/kiosk/session-state.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_code: state.sessionCode, action: 'start' }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+            state.busy = false;
+            render();
+            toast('Lượt chụp chưa hợp lệ hoặc đã kết thúc. Vui lòng liên hệ nhân viên.');
+            return;
+        }
+
+        for (let index = state.photos.length; index < totalShots; index++) {
+            const slot = `shot_${index + 1}`;
+            const blob = await generateRandomShotBlob(index + 1, totalShots);
+            await idb.saveShotBlob(state.sessionCode, slot, blob, 'image/jpeg');
+            state.localBlobs[slot] = blob;
+            state.photos.push(URL.createObjectURL(blob));
+            await persistLocalSessionMeta(4);
+        }
+
+        stopCamera();
+        state.step = 5;
+        state.busy = false;
+        await persistLocalSessionMeta(5);
+        render();
+        toast(`Đã tạo ${totalShots} ảnh ngẫu nhiên để tiếp tục kiểm thử.`);
+    } catch {
+        state.busy = false;
+        stopCamera();
+        toast('Không tạo được ảnh ngẫu nhiên hoặc chưa lưu được vào IndexedDB.');
+        render();
+    }
+}
+
 function decorateScreen() {
     content.innerHTML =
         heading(
@@ -1106,6 +1228,11 @@ async function syncSessionToCloud() {
         if (!progRes.ok) throw new Error('Không đọc được tiến độ đồng bộ từ máy chủ.');
         const prog = await progRes.json();
         if (!prog.ok) throw new Error(prog.error || 'Lỗi tiến độ');
+        if (prog.expired_cleaned_at || (prog.expires_at && Date.parse(prog.expires_at) <= Date.now())) {
+            await idb.deleteSession(state.sessionCode);
+            state.missingLocalData = true;
+            throw new Error('Bộ ảnh đã hết hạn lưu trữ 7 ngày hoặc đã được dọn dẹp.');
+        }
         state.sync = { ...(state.sync || {}), ...prog };
         updateSyncStatusDom();
 
@@ -1130,9 +1257,16 @@ async function syncSessionToCloud() {
                 method: 'POST',
                 body: form,
             });
-            const upData = await upRes.json();
-            if (!upRes.ok || !upData.ok) {
-                throw new Error(upData.message || `Tải lên ${slot} thất bại.`);
+            let upData = null;
+            try {
+                upData = await upRes.json();
+            } catch {}
+            if (!upRes.ok || !upData || !upData.ok) {
+                if (upRes.status === 410 || upData?.error === 'collection_expired') {
+                    await idb.deleteSession(state.sessionCode);
+                    state.missingLocalData = true;
+                }
+                throw new Error(upData?.message || `Tải lên ${slot} thất bại.`);
             }
             await idb.markBlobUploaded(state.sessionCode, slot);
             state.sync = {
@@ -1155,15 +1289,23 @@ async function syncSessionToCloud() {
                 frame_color: state.color,
                 caption: state.caption,
                 queue_print: true,
+                recover_lost_qr: !state.sync?.gallery_url,
             }),
         });
-        const finData = await finRes.json();
-        if (!finRes.ok || !finData.ok) {
-            throw new Error(finData.error || 'Chưa hoàn tất được lượt chụp.');
+        let finData = null;
+        try {
+            finData = await finRes.json();
+        } catch {}
+        if (!finRes.ok || !finData || !finData.ok) {
+            if (finRes.status === 410 || finData?.error === 'collection_expired') {
+                await idb.deleteSession(state.sessionCode);
+                state.missingLocalData = true;
+            }
+            throw new Error(finData?.message || finData?.error || 'Chưa hoàn tất được lượt chụp.');
         }
 
         state.sync = { ...(state.sync || {}), ...finData };
-        if (finData.complete) {
+        if (finData.complete && (finData.gallery_url || finData.link_already_exists)) {
             await idb.deleteSession(state.sessionCode);
             config.active_session = null;
             if (config.booth_info) {
@@ -1186,7 +1328,13 @@ function updateSyncStatusDom() {
     const sync = state.sync || {};
     const required = Number(sync.required_files ?? (deliverShots() ? captureCount() + 1 : 1));
     const stored = Number(sync.stored_files ?? 0);
-    const complete = Boolean(sync.complete || (stored > 0 && stored === required));
+    const complete = Boolean(
+        !state.syncError
+            && sync.complete
+            && stored > 0
+            && stored === required
+            && (sync.gallery_url || sync.link_already_exists)
+    );
 
     const badge = content.querySelector('#sync-badge');
     const stageText = content.querySelector('#sync-stage-text');
@@ -1229,8 +1377,10 @@ function updateSyncStatusDom() {
             drawQr(qrTarget, sync.gallery_url);
             qrNote.innerHTML = `Quét mã QR bằng điện thoại để tải ảnh (hạn 7 ngày). <a href="${e(sync.gallery_url)}">Mở trang nhận ảnh</a>`;
         } else if (complete && sync.link_already_exists) {
+            const refOrder = sync.order_code || state.order?.order_code || '';
+            const refSession = sync.session_code || state.sessionCode || '';
             qrTarget.textContent = 'Bộ ảnh đã lưu đủ. Liên kết QR đã tạo trước đó.';
-            qrNote.textContent = 'Nếu khách chưa nhận được QR, nhân viên có thể tra cứu và cấp lại trên trang Quản lý.';
+            qrNote.textContent = `Cung cấp mã đơn ${refOrder} (lượt ${refSession}) cho nhân viên để tra cứu và cấp lại QR.`;
         } else if (state.missingLocalData) {
             qrTarget.textContent = 'Không còn bản tạm để phục hồi';
             qrNote.textContent = 'Vui lòng liên hệ nhân viên kiểm tra trạng thái lưu trữ.';
@@ -1248,7 +1398,7 @@ function updateSyncStatusDom() {
     }
     if (handoffBtn) {
         handoffBtn.hidden = complete;
-        handoffBtn.disabled = syncInProgress;
+        handoffBtn.disabled = syncInProgress || handoffBusy;
     }
     if (newBtn) {
         newBtn.disabled = !complete && !state.missingLocalData;
@@ -1384,20 +1534,43 @@ async function finishScreen() {
 
     content.querySelector('#retry-sync-btn').onclick = () => syncSessionToCloud();
     content.querySelector('#handoff-sync-btn').onclick = async () => {
+        if (handoffBusy || syncInProgress) return;
+        handoffBusy = true;
+        const btn = content.querySelector('#handoff-sync-btn');
+        if (btn) btn.disabled = true;
         const issue = state.missingLocalData ? 'local_copy_lost' : 'awaiting_kiosk';
-        if (!state.missingLocalData) {
-            await persistLocalSessionMeta(6, true);
-        }
         try {
-            await fetch('api/kiosk/handoff-recovery.php', {
+            const res = await fetch('api/kiosk/handoff-recovery.php', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ session_code: state.sessionCode, issue }),
             });
+            let data = null;
+            try {
+                data = await res.json();
+            } catch {}
+            if (!res.ok || !data || !data.ok) {
+                toast(data?.message || 'Chưa giải phóng được máy chụp. Vui lòng thử lại hoặc báo nhân viên.');
+                return;
+            }
+            if (!state.missingLocalData) {
+                await persistLocalSessionMeta(6, true);
+            }
+            config.active_session = null;
+            if (config.booth_info) {
+                config.booth_info.has_active_session = false;
+                config.booth_info.active_session_code = null;
+            }
             toast('Đã chuyển lượt sang hàng đợi phục hồi và giải phóng máy chụp.');
             resetKioskSession();
         } catch {
             toast('Không kết nối được máy chủ để giải phóng máy.');
+        } finally {
+            handoffBusy = false;
+            const currentBtn = content.querySelector('#handoff-sync-btn');
+            if (currentBtn && state.step === 6) {
+                currentBtn.disabled = syncInProgress;
+            }
         }
     };
     content.querySelector('#new-session').onclick = resetKioskSession;
@@ -1453,6 +1626,10 @@ async function resumeBackgroundRecoverySessions() {
             if (!progRes.ok) continue;
             const prog = await progRes.json();
             if (!prog.ok) continue;
+            if (prog.expired_cleaned_at || (prog.expires_at && Date.parse(prog.expires_at) <= Date.now())) {
+                await idb.deleteSession(code);
+                continue;
+            }
             const blobs = await idb.getSessionBlobs(code);
             let allUploaded = true;
             for (const file of prog.files || []) {
@@ -1470,7 +1647,11 @@ async function resumeBackgroundRecoverySessions() {
                 if (upRes.ok) {
                     await idb.markBlobUploaded(code, file.slot);
                 } else {
+                    if (upRes.status === 410) {
+                        await idb.deleteSession(code);
+                    }
                     allUploaded = false;
+                    if (upRes.status === 410) break;
                 }
             }
             if (allUploaded) {
@@ -1482,10 +1663,14 @@ async function resumeBackgroundRecoverySessions() {
                         frame_color: meta.color || '#ffffff',
                         caption: meta.caption || '',
                         queue_print: true,
+                        recover_lost_qr: false,
                     }),
                 });
-                const finData = await finRes.json();
-                if (finRes.ok && finData.complete) {
+                let finData = null;
+                try {
+                    finData = await finRes.json();
+                } catch {}
+                if (finRes.status === 410 || (finRes.ok && finData?.complete)) {
                     await idb.deleteSession(code);
                 }
             }
@@ -1541,7 +1726,54 @@ async function boot() {
         }
         toast(`Đã khôi phục lượt chụp ${state.sessionCode}.`);
     } else if (isAuthMode && config.paired) {
-        resumeBackgroundRecoverySessions();
+        let recoveredForeground = false;
+        try {
+            const allLocal = await idb.listSessions();
+            const pendingFg = allLocal.find((m) => !m.background_recovery && m.step === 6 && m.session_code);
+            if (pendingFg) {
+                const progRes = await fetch(
+                    `api/kiosk/session-progress.php?session_code=${encodeURIComponent(pendingFg.session_code)}`,
+                    { cache: 'no-store' }
+                );
+                if (progRes.status === 404) {
+                    await idb.deleteSession(pendingFg.session_code);
+                } else if (progRes.ok) {
+                    const prog = await progRes.json();
+                    const expired = prog.expired_cleaned_at || (prog.expires_at && Date.parse(prog.expires_at) <= Date.now());
+                    if (!prog.ok || expired) {
+                        await idb.deleteSession(pendingFg.session_code);
+                    } else if (prog.progress_status === 'complete') {
+                        const order = prog.order || {};
+                        state.paid = true;
+                        state.paymentState = 'paid';
+                        state.sessionCode = prog.session_code;
+                        state.order = { ...order, order_code: order.code || pendingFg.order_code || '' };
+                        state.camera = order.filter_code || pendingFg.camera || defaultCameraId();
+                        state.frame = order.frame_code || pendingFg.frame || defaultFrameId();
+                        state.copies = Number(order.print_copies || pendingFg.copies || defaultCopies());
+                        state.color = pendingFg.color || prog.frame_color || '#ffffff';
+                        state.caption = pendingFg.caption || prog.caption || '';
+                        state.sync = prog;
+                        state.step = 6;
+                        try {
+                            const blobs = await idb.getSessionBlobs(state.sessionCode);
+                            for (let i = 1; i <= captureCount(); i++) {
+                                const slot = `shot_${i}`;
+                                if (blobs[slot]?.blob) {
+                                    state.localBlobs[slot] = blobs[slot].blob;
+                                    state.photos.push(URL.createObjectURL(blobs[slot].blob));
+                                }
+                            }
+                        } catch {}
+                        recoveredForeground = true;
+                        toast(`Đang khôi phục mã QR cho lượt ${state.sessionCode}.`);
+                    }
+                }
+            }
+        } catch {}
+        if (!recoveredForeground) {
+            resumeBackgroundRecoverySessions();
+        }
     }
 
     render();

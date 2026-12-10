@@ -59,12 +59,21 @@ final class GalleryApiController
             }
 
             $objectPath = (string) $targetFile['object_path'];
-            if ($storage->verifyObject($objectPath) === null) {
+            $check = $objectPath !== ''
+                ? $storage->verifyObjectIntegrity(
+                    $objectPath,
+                    isset($targetFile['mime_type']) ? (string) $targetFile['mime_type'] : null,
+                    isset($targetFile['byte_size']) ? (int) $targetFile['byte_size'] : null,
+                    isset($targetFile['sha256']) ? (string) $targetFile['sha256'] : null,
+                    true
+                )
+                : ['ok' => false, 'reason' => 'not_found'];
+            if (!$check['ok']) {
                 $service->rpc('kiosk_mark_media_missing', [
                     'p_collection_id' => (string) $resolved['collection_id'],
                     'p_slot' => $slot,
                 ]);
-                self::fail(404, 'object_missing', 'Tệp ảnh hiện không còn trên Storage. Vui lòng liên hệ nhân viên để khôi phục.', $wantJson);
+                self::fail(404, 'object_missing', 'Tệp ảnh hiện không còn hoặc không khớp dữ liệu gốc trên Storage. Vui lòng liên hệ nhân viên để khôi phục.', $wantJson);
                 return;
             }
 

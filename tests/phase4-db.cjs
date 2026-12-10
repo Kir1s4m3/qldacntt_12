@@ -36,6 +36,7 @@ async function run() {
         await db.exec(readSql('seed.sql'));
         await db.exec(readSql('migrations/001_phase3_services_payments.sql'));
         await db.exec(readSql('migrations/002_phase4_photo_storage.sql'));
+        await db.exec(readSql('migrations/003_phase4_hardening.sql'));
 
         const ownerId = '00000000-0000-4000-8000-000000000020';
         const managerId = '00000000-0000-4000-8000-000000000021';
@@ -145,14 +146,35 @@ async function run() {
         assert.equal(finRetry.link_issued, false);
         assert.equal(finRetry.link_already_exists, true);
 
+        // Lost finalize response recovery (p_recover_lost_qr = true) revokes unreceived initial link and issues replacement with identical expires_at.
+        const dlTokRec = 'a'.repeat(64);
+        const finRecover = (await one('select kiosk_finalize_session($1,$2,$3,$4,$5,$6,$7) as res', [tokA, sess1, '#f2d8df', 'Kỷ niệm 4', sha256(dlTokRec), true, true])).res;
+        assert.equal(finRecover.complete, true);
+        assert.equal(finRecover.link_issued, true);
+        assert.equal(finRecover.link_recovered, true);
+        assert.equal(finRecover.expires_at, origExpires);
+        assert.equal((await one('select gallery_resolve_token($1) as res', [sha256(dlTok1)])).res.state, 'revoked');
+        assert.equal((await one('select gallery_resolve_token($1) as res', [sha256(dlTokRec)])).res.state, 'ready');
+        // Subsequent kiosk auto-recovery is capped once link_count >= 2; update active token reference to dlTokRec for later checks.
+        const activeDlTok1 = dlTokRec;
+
+        // Overwrite protection: stored slot rejects different sha256 without mutating original metadata!
+        const owPrep = (await one('select kiosk_prepare_upload_slot($1,$2,$3,$4) as res', [tokA, sess1, 'shot_3', sha256('tamper-shot-3')])).res;
+        assert.equal(owPrep.ok, false);
+        assert.equal(owPrep.error, 'slot_already_stored');
+        const owConf = (await one('select kiosk_confirm_media_upload($1,$2,$3,$4,$5,$6) as res', [tokA, sess1, 'shot_3', 'image/jpeg', 9999, sha256('tamper-shot-3')])).res;
+        assert.equal(owConf.ok, false);
+        assert.equal(owConf.error, 'slot_already_stored');
+
         // Cannot re-start a completed session.
         const restartRes = (await one('select kiosk_update_session_state($1,$2,$3) as res', [tokA, sess1, 'start'])).res;
         assert.equal(restartRes.ok, false);
 
-        // Gallery resolve works for dlTok1 and returns 5 files.
-        const g1 = (await one('select gallery_resolve_token($1) as res', [sha256(dlTok1)])).res;
+        // Gallery resolve works for activeDlTok1 and returns 5 files including sha256.
+        const g1 = (await one('select gallery_resolve_token($1) as res', [sha256(activeDlTok1)])).res;
         assert.equal(g1.state, 'ready');
         assert.equal(g1.files.length, 5);
+        assert.ok(g1.files[0].sha256);
         assert.equal(g1.frame_color, '#f2d8df');
 
         // 2. Test 1/1 package on K03: shot_1 is rejected, completes at 1/1 with only 'final'.
@@ -175,13 +197,18 @@ async function run() {
         assert.equal(g2.files.length, 1);
         assert.equal(g2.files[0].slot, 'final');
 
-        // 3. Test Storage missing object detection -> gallery reports 'incomplete', preserves original expires_at!
+        // 3. Test Storage missing object detection -> gallery reports 'incomplete', enforces SHA-256 on recovery & preserves expires_at!
         await one('select kiosk_mark_media_missing($1,$2)', [fin1.collection_id, 'shot_3']);
-        const gMissing = (await one('select gallery_resolve_token($1) as res', [sha256(dlTok1)])).res;
+        const gMissing = (await one('select gallery_resolve_token($1) as res', [sha256(activeDlTok1)])).res;
         assert.equal(gMissing.state, 'incomplete');
         assert.deepEqual(gMissing.missing_slots, ['shot_3']);
 
-        // Recover shot_3 -> expires_at stays identical.
+        // Missing slot with mismatched sha256 MUST fail.
+        const badRec = (await one('select kiosk_confirm_media_upload($1,$2,$3,$4,$5,$6) as res', [tokA, sess1, 'shot_3', 'image/jpeg', 1234, sha256('wrong-recovery-bytes')])).res;
+        assert.equal(badRec.ok, false);
+        assert.equal(badRec.error, 'slot_checksum_mismatch');
+
+        // Recover shot_3 with matching sha256 -> expires_at stays identical.
         const recUp = (await one('select kiosk_confirm_media_upload($1,$2,$3,$4,$5,$6) as res', [tokA, sess1, 'shot_3', 'image/jpeg', 1234, sha256('shot_3')])).res;
         assert.equal(recUp.progress_status, 'complete');
         assert.equal(recUp.expires_at, origExpires);
@@ -222,10 +249,14 @@ async function run() {
         assert.equal(JSON.stringify(detail).includes(dlTokNew), false);
 
         // Old token is revoked, new token is ready, invalid token is invalid.
+        // Also verify Kiosk cannot auto-recover QR after staff has issued a UC03 replacement (audit_logs present).
         await db.exec('reset role; set role service_role');
-        assert.equal((await one('select gallery_resolve_token($1) as res', [sha256(dlTok1)])).res.state, 'revoked');
+        assert.equal((await one('select gallery_resolve_token($1) as res', [sha256(activeDlTok1)])).res.state, 'revoked');
         assert.equal((await one('select gallery_resolve_token($1) as res', [sha256(dlTokNew)])).res.state, 'ready');
         assert.equal((await one('select gallery_resolve_token($1) as res', [sha256('f'.repeat(64))])).res.state, 'invalid');
+        const blockedAutoRec = (await one('select kiosk_finalize_session($1,$2,$3,$4,$5,$6,$7) as res', [tokA, sess1, '#f2d8df', 'Kỷ niệm 4', sha256('c'.repeat(64)), true, true])).res;
+        assert.equal(blockedAutoRec.link_issued, false);
+        assert.equal(blockedAutoRec.link_recovered, false);
 
         // 5. Expiry & cleanup test: force collection 2 past 7-day expiry, verify gallery returns 'expired', reissue rejected, cleanup marks idempotently.
         await db.exec(`
@@ -255,7 +286,19 @@ async function run() {
         await one('select cleanup_mark_collection_cleaned($1)', [fin2.collection_id]);
         assert.equal((await one('select cleanup_list_expired_collections(50) as res')).res.length, 0);
 
-        console.log('PASS Phase 4 DB migration 002: 5/5 & 1/1 slots, incomplete/syncing, missing object, Gallery states, QR reissue + audit, RBAC & cleanup');
+        // Expired/cleaned collection rejects upload, confirm, finalize, handoff, mark_missing, and staff recovery issue.
+        assert.equal((await one('select kiosk_prepare_upload_slot($1,$2,$3,$4) as res', [tokB, sess2, 'final', sha256('f2')])).res.error, 'collection_expired');
+        assert.equal((await one('select kiosk_confirm_media_upload($1,$2,$3,$4,$5,$6) as res', [tokB, sess2, 'final', 'image/png', 3000, sha256('f2')])).res.error, 'collection_expired');
+        assert.equal((await one('select kiosk_finalize_session($1,$2,$3,$4,$5,$6,$7) as res', [tokB, sess2, '#ffffff', '', sha256('d'.repeat(64)), true, false])).res.error, 'collection_expired');
+        assert.equal((await one('select kiosk_handoff_recovery($1,$2,$3) as res', [tokB, sess2, 'awaiting_kiosk'])).res.error, 'collection_expired');
+        await one('select kiosk_mark_media_missing($1,$2)', [fin2.collection_id, 'final']);
+        await db.exec('reset role');
+        assert.equal((await one('select state from public.media_files where collection_id=$1 and slot=$2', [fin2.collection_id, 'final'])).state, 'stored');
+
+        await db.exec(`reset role; set role authenticated; set request.jwt.claim.sub='${ownerId}'`);
+        await assert.rejects(db.query('select mark_collection_recovery_issue($1,$2,$3)', [branchDemo.id, fin2.collection_id, 'local_copy_lost']), /expired/);
+
+        console.log('PASS Phase 4 DB migration 002+003: expiry/cleanup guards, overwrite & recovery checksum, lost-QR recovery, 5/5 & 1/1, RBAC & cleanup');
     } finally {
         await db.close();
     }

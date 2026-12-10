@@ -97,12 +97,14 @@ export function getSessionMeta(sessionCode) {
     );
 }
 
-export function listBackgroundSessions() {
+export function listSessions() {
     return runTx(['sessions'], 'readonly', (tx) =>
-        reqPromise(tx.objectStore('sessions').getAll()).then((rows) =>
-            (rows || []).filter((row) => Boolean(row.background_recovery))
-        )
+        reqPromise(tx.objectStore('sessions').getAll()).then((rows) => rows || [])
     );
+}
+
+export function listBackgroundSessions() {
+    return listSessions().then((rows) => rows.filter((row) => Boolean(row.background_recovery)));
 }
 
 export function saveShotBlob(sessionCode, slot, blob, mimeType) {

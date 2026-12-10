@@ -146,4 +146,70 @@ if ($exitExec !== 0 || count($cleanupMockService->calls) !== 2 || $cleanupMockSe
     throw new RuntimeException('Expected --execute cleanup to delete objects and mark collection cleaned.');
 }
 
-echo "PASS Phase 4 unit tests: PhotoValidator, SupabaseStorageClient, service allowlist, Ngrok demo guard, APP_URL, CLI cleanup\n";
+// 6. Storage integrity verification unit tests (MIME, byte size, SHA-256 checksum)
+$integrityMock = new class('https://test.invalid', 'sb_secret_fixture_123', $validPng) extends SupabaseStorageClient {
+    public ?array $mockInfo = null;
+    public ?string $mockBytes = null;
+    public function __construct(string $origin, string $secretKey, string $png)
+    {
+        parent::__construct($origin, $secretKey);
+        $this->mockBytes = $png;
+        $this->mockInfo = [
+            'size' => strlen($png),
+            'metadata' => ['mimetype' => 'image/png', 'size' => strlen($png)],
+        ];
+    }
+    public function verifyObject(string $objectPath): ?array
+    {
+        self::validateObjectPath($objectPath);
+        return $this->mockInfo;
+    }
+    public function downloadObject(string $objectPath): ?string
+    {
+        self::validateObjectPath($objectPath);
+        return $this->mockBytes;
+    }
+};
+
+$parsedMeta = SupabaseStorageClient::extractObjectMetadata($integrityMock->mockInfo);
+if ($parsedMeta['size'] !== strlen($validPng) || $parsedMeta['mime_type'] !== 'image/png') {
+    throw new RuntimeException('Expected extractObjectMetadata to parse nested Storage metadata.');
+}
+$validSha = hash('sha256', $validPng);
+$okCheck = $integrityMock->verifyObjectIntegrity($validPath, 'image/png', strlen($validPng), $validSha, true);
+if (!$okCheck['ok'] || $okCheck['reason'] !== 'ok') {
+    throw new RuntimeException('Expected matching PNG to pass verifyObjectIntegrity.');
+}
+
+// 1-byte tamper with identical length & MIME must fail checksum_mismatch
+$tampered = $validPng;
+$tampered[strlen($tampered) - 1] = chr((ord($tampered[strlen($tampered) - 1]) + 1) % 256);
+$integrityMock->mockBytes = $tampered;
+$tamperCheck = $integrityMock->verifyObjectIntegrity($validPath, 'image/png', strlen($validPng), $validSha, true);
+if ($tamperCheck['ok'] || $tamperCheck['reason'] !== 'checksum_mismatch') {
+    throw new RuntimeException('Expected verifyObjectIntegrity to detect SHA-256 mismatch with identical size.');
+}
+
+// Wrong size metadata
+$integrityMock->mockBytes = $validPng;
+$integrityMock->mockInfo = ['size' => strlen($validPng) + 5, 'contentType' => 'image/png'];
+$sizeCheck = $integrityMock->verifyObjectIntegrity($validPath, 'image/png', strlen($validPng), $validSha, true);
+if ($sizeCheck['ok'] || $sizeCheck['reason'] !== 'size_mismatch') {
+    throw new RuntimeException('Expected verifyObjectIntegrity to detect size_mismatch.');
+}
+
+// Wrong MIME metadata
+$integrityMock->mockInfo = ['size' => strlen($validPng), 'contentType' => 'image/jpeg'];
+$mimeCheck = $integrityMock->verifyObjectIntegrity($validPath, 'image/png', strlen($validPng), $validSha, true);
+if ($mimeCheck['ok'] || $mimeCheck['reason'] !== 'mime_mismatch') {
+    throw new RuntimeException('Expected verifyObjectIntegrity to detect mime_mismatch.');
+}
+
+// Missing object
+$integrityMock->mockInfo = null;
+$missingCheck = $integrityMock->verifyObjectIntegrity($validPath, 'image/png', strlen($validPng), $validSha, true);
+if ($missingCheck['ok'] || $missingCheck['reason'] !== 'not_found') {
+    throw new RuntimeException('Expected verifyObjectIntegrity to detect missing object.');
+}
+
+echo "PASS Phase 4 unit tests: PhotoValidator, SupabaseStorageClient integrity, service allowlist, Ngrok demo guard, APP_URL, CLI cleanup\n";

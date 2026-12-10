@@ -71,6 +71,92 @@ class SupabaseStorageClient
         throw new RuntimeException('Storage object verification failed (HTTP ' . $response['status'] . ').');
     }
 
+    public function downloadObject(string $objectPath): ?string
+    {
+        $path = self::validateObjectPath($objectPath);
+        $response = $this->http('GET', '/storage/v1/object/' . self::BUCKET . '/' . $path, null, ['Accept: */*']);
+        if ($response['status'] === 200) {
+            return $response['body'];
+        }
+        if ($response['status'] === 400 || $response['status'] === 404) {
+            return null;
+        }
+        throw new RuntimeException('Storage object download failed (HTTP ' . $response['status'] . ').');
+    }
+
+    public static function extractObjectMetadata(array $info): array
+    {
+        $meta = is_array($info['metadata'] ?? null) ? $info['metadata'] : [];
+
+        $rawSize = $info['size'] ?? $meta['size'] ?? $meta['contentLength'] ?? null;
+        $size = is_numeric($rawSize) ? (int) $rawSize : null;
+
+        $rawMime = (string) ($info['contentType'] ?? $info['content_type'] ?? $info['mime_type'] ?? $meta['mimetype'] ?? '');
+        $mime = strtolower(trim(explode(';', $rawMime, 2)[0]));
+
+        $rawSha = $info['sha256'] ?? $meta['sha256'] ?? null;
+        $sha256 = is_string($rawSha) ? strtolower(trim($rawSha)) : null;
+        if ($sha256 === '') {
+            $sha256 = null;
+        }
+
+        return [
+            'size' => $size,
+            'mime_type' => $mime !== '' ? $mime : null,
+            'sha256' => $sha256,
+        ];
+    }
+
+    /**
+     * Verifies object existence plus MIME, byte size, and SHA-256 against PostgreSQL metadata.
+     *
+     * @return array{ok:bool, reason:string, info:?array}
+     */
+    public function verifyObjectIntegrity(
+        string $objectPath,
+        ?string $expectedMime = null,
+        ?int $expectedSize = null,
+        ?string $expectedSha256 = null,
+        bool $verifyChecksum = true
+    ): array {
+        $info = $this->verifyObject($objectPath);
+        if ($info === null) {
+            return ['ok' => false, 'reason' => 'not_found', 'info' => null];
+        }
+
+        $parsed = self::extractObjectMetadata($info);
+        $normExpectedMime = $expectedMime !== null ? strtolower(trim(explode(';', $expectedMime, 2)[0])) : null;
+        if ($normExpectedMime !== null && $normExpectedMime !== '' && $parsed['mime_type'] !== null && $parsed['mime_type'] !== $normExpectedMime) {
+            return ['ok' => false, 'reason' => 'mime_mismatch', 'info' => $info];
+        }
+
+        if ($expectedSize !== null && $expectedSize > 0 && $parsed['size'] !== null && $parsed['size'] !== $expectedSize) {
+            return ['ok' => false, 'reason' => 'size_mismatch', 'info' => $info];
+        }
+
+        $normExpectedSha = $expectedSha256 !== null ? strtolower(trim($expectedSha256)) : null;
+        if ($normExpectedSha !== null && $normExpectedSha !== '') {
+            if ($parsed['sha256'] !== null) {
+                if ($parsed['sha256'] !== $normExpectedSha) {
+                    return ['ok' => false, 'reason' => 'checksum_mismatch', 'info' => $info];
+                }
+            } elseif ($verifyChecksum) {
+                $bytes = $this->downloadObject($objectPath);
+                if ($bytes === null) {
+                    return ['ok' => false, 'reason' => 'not_found', 'info' => null];
+                }
+                if ($expectedSize !== null && $expectedSize > 0 && strlen($bytes) !== $expectedSize) {
+                    return ['ok' => false, 'reason' => 'size_mismatch', 'info' => $info];
+                }
+                if (hash('sha256', $bytes) !== $normExpectedSha) {
+                    return ['ok' => false, 'reason' => 'checksum_mismatch', 'info' => $info];
+                }
+            }
+        }
+
+        return ['ok' => true, 'reason' => 'ok', 'info' => $info];
+    }
+
     public function createSignedUrl(string $objectPath, int $expiresIn = 300, ?string $downloadName = null): string
     {
         $path = self::validateObjectPath($objectPath);
@@ -128,10 +214,18 @@ class SupabaseStorageClient
         if (!function_exists('curl_init')) {
             throw new RuntimeException('PHP cURL is required for Supabase Storage.');
         }
-        $headers = array_merge([
-            'Accept: application/json',
-            'apikey: ' . $this->secretKey,
-        ], $extraHeaders);
+        $hasAccept = false;
+        foreach ($extraHeaders as $hdr) {
+            if (stripos($hdr, 'Accept:') === 0) {
+                $hasAccept = true;
+                break;
+            }
+        }
+        $baseHeaders = ['apikey: ' . $this->secretKey];
+        if (!$hasAccept) {
+            array_unshift($baseHeaders, 'Accept: application/json');
+        }
+        $headers = array_merge($baseHeaders, $extraHeaders);
 
         $ch = curl_init($this->origin . $path);
         curl_setopt_array($ch, [

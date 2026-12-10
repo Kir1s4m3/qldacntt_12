@@ -64,8 +64,16 @@ async function run() {
         });
         const page = await context.newPage();
         const errors = [];
+        let expectedErrorPath = null;
         page.on('pageerror', (err) => errors.push(err.message));
-        page.on('response', (res) => { if (res.status() >= 400) errors.push(`${res.status()} ${res.url()}`); });
+        page.on('response', (res) => {
+            if (res.status() >= 400) {
+                if (expectedErrorPath && res.url().includes(expectedErrorPath) && res.status() === 503) {
+                    return;
+                }
+                errors.push(`${res.status()} ${res.url()}`);
+            }
+        });
 
         // Pair Kiosk A
         const pairRes = await context.request.post(`${origin}/api/kiosk/pair.php`, {
@@ -133,8 +141,20 @@ async function run() {
             return badge && badge.textContent.includes('tạm dừng');
         }, { timeout: 10000 });
 
-        // Restore network & reload mid-sync -> resumes and finishes 5/5 + generates real QR!
+        // Restore network -> enable drop-next-finalize right before reload so server commits link 1
+        // while client receives 503 dropped response!
         await context.setOffline(false);
+        expectedErrorPath = '/api/kiosk/finalize-session.php';
+        await context.request.get(`${origin}/__test/drop-next-finalize?on=1`);
+        await page.reload();
+        await page.locator('#retry-sync-btn').waitFor({ timeout: 10000 });
+        await page.waitForFunction(() => {
+            const btn = document.querySelector('#retry-sync-btn');
+            const badge = document.querySelector('#sync-badge');
+            return btn && !btn.disabled && !btn.hidden && badge && badge.textContent.includes('tạm dừng');
+        }, { timeout: 12000 });
+        // Session is still 'step 6' with #handoff-sync-btn visible; reload now recovers lost QR via recover_lost_qr=true!
+        expectedErrorPath = null;
         await page.reload();
         await page.waitForFunction(() => {
             const badge = document.querySelector('#sync-badge');
@@ -143,6 +163,58 @@ async function run() {
         await page.locator('#download-qr svg').waitFor();
         const galleryHref = await page.locator('#qr-note a').getAttribute('href');
         assert.ok(galleryHref && galleryHref.includes('gallery.php?token='));
+
+        // Issue 2 regression: start another paid session, pause offline, verify #handoff-sync-btn
+        // does NOT reset Kiosk when handoff API fails (503), then succeeds & resets when healthy.
+        await page.locator('#new-session').click();
+        await page.locator('[data-camera="classic"]').waitFor();
+        await page.locator('#next-button').click();
+        await page.locator('[data-frame="strip"]').click();
+        await page.locator('#next-button').click();
+        await page.locator('#next-button').click();
+        await page.locator('#payment-qr svg').waitFor();
+        const order2Code = (await page.locator('.eyebrow').nth(1).innerText()).replace('ĐƠN DỊCH VỤ ', '').trim();
+        const st2 = await (await context.request.get(`${origin}/api/kiosk/order-status.php?order_code=${order2Code}`)).json();
+        const ipn2Qs = signVnpay({
+            vnp_TmnCode: TMN,
+            vnp_Amount: String(st2.amount_vnd * 100),
+            vnp_TxnRef: st2.attempt.merchant_reference,
+            vnp_TransactionNo: '1488002',
+            vnp_ResponseCode: '00',
+            vnp_TransactionStatus: '00',
+        });
+        assert.equal((await (await context.request.get(`${origin}/api/payment/vnpay-ipn.php?${ipn2Qs}`)).json()).RspCode, '00');
+        await page.locator('#start-capture-now').waitFor({ timeout: 8000 });
+        await page.locator('#start-capture-now').click();
+        await page.locator('#skip-capture-test').waitFor({ timeout: 10000 });
+        await page.locator('#skip-capture-test').click();
+        await page.locator('#caption').waitFor({ timeout: 25000 });
+
+        expectedErrorPath = '/api/kiosk/upload-photo.php';
+        await page.route('**/api/kiosk/upload-photo.php', (route) =>
+            route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, message: 'Tạm ngưng upload' }) })
+        );
+        await page.locator('#next-button').click();
+        await page.waitForFunction(() => {
+            const badge = document.querySelector('#sync-badge');
+            return badge && badge.textContent.includes('tạm dừng');
+        }, { timeout: 10000 });
+        await page.unroute('**/api/kiosk/upload-photo.php');
+
+        expectedErrorPath = '/api/kiosk/handoff-recovery.php';
+        await context.request.get(`${origin}/__test/force-handoff-fail?on=1`);
+        await page.locator('#handoff-sync-btn').click();
+        await page.waitForFunction(() => {
+            const btn = document.querySelector('#handoff-sync-btn');
+            return btn && !btn.disabled;
+        }, { timeout: 8000 });
+        // Must STILL be on Step 6!
+        assert.equal(await page.locator('#sync-badge').count(), 1, 'Kiosk must not reset when handoff API fails');
+
+        expectedErrorPath = null;
+        await context.request.get(`${origin}/__test/force-handoff-fail?on=0`);
+        await page.locator('#handoff-sync-btn').click();
+        await page.locator('[data-camera="classic"]').waitFor({ timeout: 8000 });
 
         // Mobile 390x844 Gallery check
         const mobilePage = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -164,7 +236,7 @@ async function run() {
         assert.equal((await mobilePage.content()).includes('sample-friends.jpg'), false);
 
         assert.deepEqual(errors, [], 'Zero browser JS errors expected');
-        console.log('PASS Phase 4 Playwright E2E: fake webcam, IDB mid-capture reload recovery, offline upload & reload sync recovery, 5/5 Storage QR, 390px mobile Gallery');
+        console.log('PASS Phase 4 Playwright E2E: fake webcam, IDB recovery, handoff fail/success guard, dropped-finalize QR recovery, 5/5 QR, 390px mobile Gallery');
     } finally {
         await browser.close();
         server.kill();
