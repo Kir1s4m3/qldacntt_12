@@ -45,7 +45,7 @@ require __DIR__ . '/partials/head.php';
     <?php else: ?>
         <span class="demo-label">Bản trải nghiệm · thanh toán & in ảnh mô phỏng</span>
     <?php endif ?>
-    <a href="admin.php">Khu vực quản lý</a>
+    <a href="admin">Khu vực quản lý</a>
 </footer>
 <dialog id="help-dialog">
     <div class="dialog-body">

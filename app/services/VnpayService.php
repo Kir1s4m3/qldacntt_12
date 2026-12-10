@@ -29,7 +29,7 @@ final class VnpayService
         $appUrl = rtrim((string) ($settings['APP_URL'] ?? ''), '/');
         $returnUrl = trim((string) ($settings['VNPAY_RETURN_URL'] ?? ''));
         if ($returnUrl === '' && $appUrl !== '') {
-            $returnUrl = $appUrl . '/payment-return.php';
+            $returnUrl = $appUrl . '/payment-return';
         }
         $expire = (int) ($settings['VNPAY_EXPIRE_MINUTES'] ?? 15);
         return new self(

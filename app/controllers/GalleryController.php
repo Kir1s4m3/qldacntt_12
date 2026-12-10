@@ -72,7 +72,7 @@ final class GalleryController
                             'mime_type' => (string) ($file['mime_type'] ?? 'image/jpeg'),
                             'byte_size' => (int) ($file['byte_size'] ?? 0),
                             'preview_url' => $storage->createSignedUrl($objectPath, 300),
-                            'download_url' => 'api/gallery/download.php?token=' . rawurlencode($rawToken) . '&slot=' . rawurlencode($slot),
+                            'download_url' => 'api/gallery/download?token=' . rawurlencode($rawToken) . '&slot=' . rawurlencode($slot),
                         ];
                     }
 

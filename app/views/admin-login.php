@@ -26,7 +26,7 @@ require __DIR__ . '/partials/head.php';
             <input id="login-password" name="password" type="password" required autocomplete="current-password">
             <button class="button button-primary" name="action" value="login">Đăng nhập</button>
         </form>
-        <a class="login-staff" href="staff.php">Đăng nhập dành cho nhân viên <span aria-hidden="true">→</span></a>
+        <a class="login-staff" href="staff">Đăng nhập dành cho nhân viên <span aria-hidden="true">→</span></a>
     </section>
 </main>
 </body>

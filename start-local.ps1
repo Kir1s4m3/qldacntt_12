@@ -9,7 +9,7 @@ if (-not (Test-Path -LiteralPath $phpPath)) {
 Push-Location $PSScriptRoot
 try {
     Write-Host "Photo Rain: http://127.0.0.1:$Port/ (Ctrl+C to stop)"
-    & $phpPath -S "127.0.0.1:$Port" -t public
+    & $phpPath -S "127.0.0.1:$Port" -t public scripts/local-router.php
 } finally {
     Pop-Location
 }

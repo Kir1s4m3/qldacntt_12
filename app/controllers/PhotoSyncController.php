@@ -294,7 +294,7 @@ final class PhotoSyncController
                 return;
             }
             if (!empty($res['complete']) && !empty($res['link_issued'])) {
-                $res['gallery_url'] = ServerSettings::publicBaseUrl($settings) . '/gallery.php?token=' . $downloadToken;
+                $res['gallery_url'] = ServerSettings::publicBaseUrl($settings) . '/gallery?token=' . $downloadToken;
             }
             self::sendJson(200, $res);
         } catch (Throwable $error) {

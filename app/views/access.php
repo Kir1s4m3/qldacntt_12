@@ -20,7 +20,7 @@ if (empty($_SESSION['auth'])) {
             <label class="field">Mật khẩu <input required name="password" type="password" autocomplete="current-password"></label>
             <button class="button button-primary" name="action" value="login">Đăng nhập</button>
         </form>
-        <p style="margin-top:1rem;"><a href="admin.php">Chuyển sang đăng nhập Quản trị →</a></p>
+        <p style="margin-top:1rem;"><a href="admin">Chuyển sang đăng nhập Quản trị →</a></p>
     </main>
     </body>
     </html>
@@ -39,7 +39,7 @@ $canPhotoSupport = in_array($role, ['owner', 'manager'], true)
     || ($role === 'staff' && !empty($membership['photo_support']));
 $canManageBooths = $admin && in_array($role, ['owner', 'manager'], true);
 $isOwner = $admin && $role === 'owner';
-$entryFile = $admin ? 'admin.php' : 'staff.php';
+$entryFile = $admin ? 'admin' : 'staff';
 
 $navItems = [
     'overview' => ['Tổng quan', 'home'],
@@ -184,8 +184,8 @@ $formatCollectionStatus = static function (array $col): array {
         <?php endforeach ?>
     </nav>
     <div class="sidebar-bottom">
-        <a class="nav-item" href="index.php"><?= icon('camera') ?> Giao diện Photobooth</a>
-        <a class="nav-item" href="gallery.php"><?= icon('download') ?> Trang nhận ảnh</a>
+        <a class="nav-item" href="./"><?= icon('camera') ?> Giao diện Photobooth</a>
+        <a class="nav-item" href="gallery"><?= icon('download') ?> Trang nhận ảnh</a>
         <form method="post" style="margin:0.5rem 0 0 0;">
             <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
             <button class="button button-outline button-small" style="width:100%;" name="action" value="logout">Đăng xuất</button>
@@ -1085,7 +1085,7 @@ $formatCollectionStatus = static function (array $col): array {
                                     <td><small><?= e((string) ($ma['created_by_email'] ?? '-')) ?></small><small><?= e((string) ($ma['updated_at'] ?? '')) ?></small></td>
                                     <td>
                                         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                                            <a class="button button-outline button-small" href="api/media/download.php?branch=<?= e($site) ?>&amp;asset_id=<?= e((string) $ma['id']) ?>" target="_blank" rel="noopener">Tải xuống</a>
+                                            <a class="button button-outline button-small" href="api/media/download?branch=<?= e($site) ?>&amp;asset_id=<?= e((string) $ma['id']) ?>" target="_blank" rel="noopener">Tải xuống</a>
                                             <form method="post" style="display:inline-flex;gap:6px;align-items:center;">
                                                 <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                                                 <input type="hidden" name="branch" value="<?= e($site) ?>">

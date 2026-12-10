@@ -34,8 +34,8 @@ require __DIR__ . '/partials/head.php';
 <footer class="site-footer">
     <span>Photo Rain · Giữ lại một chút vui.</span>
     <?php if (!$isAuthGallery): ?>
-        <a href="index.php">Về máy Photobooth</a>
-        <a href="admin.php">Quản lý</a>
+        <a href="./">Về máy Photobooth</a>
+        <a href="admin">Quản lý</a>
     <?php endif ?>
 </footer>
 <div id="toast" class="toast" role="status" hidden></div>

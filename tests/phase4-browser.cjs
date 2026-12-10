@@ -162,7 +162,7 @@ async function run() {
         }, { timeout: 15000 });
         await page.locator('#download-qr svg').waitFor();
         const galleryHref = await page.locator('#qr-note a').getAttribute('href');
-        assert.ok(galleryHref && galleryHref.includes('gallery.php?token='));
+        assert.ok(galleryHref && galleryHref.includes('gallery?token='));
 
         // Issue 2 regression: start another paid session, pause offline, verify #handoff-sync-btn
         // does NOT reset Kiosk when handoff API fails (503), then succeeds & resets when healthy.
@@ -231,7 +231,7 @@ async function run() {
         assert.equal(overflow, false, 'Mobile Gallery must not overflow horizontally');
 
         // Invalid token Gallery check (zero sample image!)
-        await mobilePage.goto(`${origin}/gallery.php?token=invalid`);
+        await mobilePage.goto(`${origin}/gallery?token=invalid`);
         await mobilePage.getByRole('heading', { name: /không hợp lệ/i }).waitFor();
         assert.equal((await mobilePage.content()).includes('sample-friends.jpg'), false);
 
