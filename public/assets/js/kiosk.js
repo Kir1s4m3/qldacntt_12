@@ -1,4 +1,5 @@
 import { money, escapeHtml as e, toast, initDialogs, drawQr, download } from './shared.js';
+import * as idb from './kiosk-idb.js';
 
 const config = JSON.parse(document.querySelector('#app-config').textContent);
 const isAuthMode = config.mode === 'auth';
@@ -15,6 +16,8 @@ let pollTimer = null;
 let countdownTimer = null;
 let autoAdvanceTimer = null;
 let pollAttempts = 0;
+let syncInProgress = false;
+let cameraDisconnected = false;
 
 const defaultCameraId = () => config.cameras[0]?.id ?? '';
 const defaultFrameId = () => config.frames[0]?.id ?? '';
@@ -26,7 +29,8 @@ const state = {
     frame: defaultFrameId(),
     copies: defaultCopies(),
     paid: false,
-    photos: [],
+    photos: [], // demo mode base64 OR auth mode ObjectURLs / data URLs for preview
+    localBlobs: {}, // auth mode { [slot]: Blob }
     color: '#ffffff',
     caption: 'a little moment, a lot of joy.',
     busy: false,
@@ -34,13 +38,26 @@ const state = {
     paymentState: 'idle', // idle | pending | failed | expired | paid
     paymentNote: '',
     sessionCode: null,
+    sync: null, // server progress & gallery_url in auth mode
+    syncError: '',
+    missingLocalData: false,
+    finalPreviewUrl: null,
+    finalBlob: null,
 };
 
-const currentCamera = () => config.cameras.find((item) => item.id === state.camera) || config.cameras[0];
-const currentFrame = () => config.frames.find((item) => item.id === state.frame) || config.frames[0];
+const currentCamera = () =>
+    config.cameras.find((item) => item.id === state.camera) || config.cameras[0];
+const currentFrame = () =>
+    config.frames.find((item) => item.id === state.frame) || config.frames[0];
 const includedCopies = () => Number(currentFrame()?.included_copies ?? 2);
 const maxCopies = () => Number(currentFrame()?.max_copies ?? 8);
-const extraCopyPrice = () => Number(currentFrame()?.extra_copy_price ?? config.extra_copy_price ?? 20000);
+const extraCopyPrice = () =>
+    Number(currentFrame()?.extra_copy_price ?? config.extra_copy_price ?? 20000);
+const captureCount = () =>
+    Number(state.order?.capture_count ?? currentFrame()?.capture_count ?? 4);
+const deliverShots = () =>
+    Boolean(state.order?.deliver_shots ?? currentFrame()?.deliver_shots ?? true);
+
 const total = () => {
     const frame = currentFrame();
     if (!frame) return 0;
@@ -67,6 +84,17 @@ function stopTimers() {
     if (autoAdvanceTimer) {
         clearTimeout(autoAdvanceTimer);
         autoAdvanceTimer = null;
+    }
+}
+
+function revokePreviewUrls() {
+    for (const url of state.photos) {
+        if (typeof url === 'string' && url.startsWith('blob:')) {
+            URL.revokeObjectURL(url);
+        }
+    }
+    if (typeof state.finalPreviewUrl === 'string' && state.finalPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(state.finalPreviewUrl);
     }
 }
 
@@ -181,14 +209,19 @@ function renderUnavailableScreen() {
 }
 
 function preview() {
+    const fallbackSrc = isAuthMode ? '' : sample;
+    const cells = Array.from({ length: captureCount() }, (_, i) => {
+        const src = state.photos[i] || fallbackSrc;
+        if (!src) {
+            return `<div style="background:#eee6e9;aspect-ratio:4/3;border-radius:6px;display:grid;place-items:center;font-size:0.75rem;color:#8e8288;">Chờ ảnh ${i + 1}</div>`;
+        }
+        return `<img src="${src}" style="filter:${state.photos.length ? 'none' : currentCamera().filter}" alt="Ảnh vị trí ${i + 1}" />`;
+    }).join('');
     return /* HTML */ `<div
         class="frame-preview ${state.frame === 'grid' ? 'grid' : ''}"
         style="background:${state.color}"
     >
-        ${Array.from({ length: 4 }, (_, i) => /* HTML */ `<img src="${state.photos[i] || sample}" style="filter:${state.photos.length ? 'none' : currentCamera().filter}" alt="Ảnh vị trí ${i + 1}" />`).join('')}<span
-            class="frame-brand"
-            >PHOTO RAIN</span
-        >
+        ${cells}<span class="frame-brand">PHOTO RAIN</span>
     </div>`;
 }
 
@@ -197,7 +230,12 @@ function render() {
         renderPairingScreen();
         return;
     }
-    if (isAuthMode && (!config.ready || !config.cameras.length || !config.frames.length)) {
+    const hasResumableSession = Boolean(state.paid && state.sessionCode);
+    if (
+        isAuthMode &&
+        !hasResumableSession &&
+        (!config.ready || !config.cameras.length || !config.frames.length)
+    ) {
         renderUnavailableScreen();
         return;
     }
@@ -213,11 +251,15 @@ function render() {
         if (index === state.step) step.setAttribute('aria-current', 'step');
         else step.removeAttribute('aria-current');
     });
-    back.disabled = state.step === 0 || state.step >= 4 || state.busy || (state.step === 3 && state.paymentState === 'paid');
+    back.disabled =
+        state.step === 0 ||
+        state.step >= 4 ||
+        state.busy ||
+        (state.step === 3 && state.paymentState === 'paid');
     next.disabled = state.step === 3 || state.step === 4 || state.busy;
     next.hidden = state.step === 6;
     back.hidden = state.step === 6;
-    next.textContent = state.step === 5 ? 'Hoàn tất & in ảnh' : 'Tiếp theo';
+    next.textContent = state.step === 5 ? 'Hoàn tất & lưu ảnh' : 'Tiếp theo';
     summaryEl.textContent = state.step
         ? `${currentCamera().name} · ${currentFrame().name} · ${state.copies} bản in · ${money(total())}`
         : 'Một chút tự nhiên. Một chút là chính bạn.';
@@ -265,7 +307,7 @@ function cameraScreen() {
                     )
                     .join('')}
             </div>
-            <p class="selection-tip">Ảnh minh họa · chọn camera, rồi nhấn Tiếp theo</p>`;
+            <p class="selection-tip">Ảnh minh họa sắc ảnh · chọn camera, rồi nhấn Tiếp theo</p>`;
     content.querySelectorAll('[data-camera]').forEach(
         (button) =>
             (button.onclick = () => {
@@ -393,7 +435,11 @@ async function createServerOrder() {
             }
             return;
         }
-        state.order = data;
+        state.order = {
+            ...data,
+            capture_count: frame.capture_count ?? 4,
+            deliver_shots: frame.deliver_shots ?? true,
+        };
         state.paid = false;
         state.sessionCode = null;
         state.paymentState = 'pending';
@@ -428,6 +474,7 @@ async function retryServerPayment() {
             state.sessionCode = data.session.code;
             state.paymentState = 'paid';
             state.paymentNote = 'Thanh toán thành công';
+            await persistLocalSessionMeta(4);
             toast('Đơn hàng đã thanh toán trước đó. Lượt chụp đã sẵn sàng.');
             return;
         }
@@ -449,6 +496,27 @@ async function retryServerPayment() {
     }
 }
 
+async function persistLocalSessionMeta(stepOverride = state.step, backgroundRecovery = false) {
+    if (!isAuthMode || !state.sessionCode) return;
+    try {
+        await idb.saveSessionMeta({
+            session_code: state.sessionCode,
+            order_code: state.order?.order_code || state.order?.code || '',
+            camera: state.camera,
+            frame: state.frame,
+            copies: state.copies,
+            color: state.color,
+            caption: state.caption,
+            capture_count: captureCount(),
+            deliver_shots: deliverShots(),
+            step: stepOverride,
+            background_recovery: backgroundRecovery,
+        });
+    } catch {
+        // Best-effort metadata save; shot blobs enforce strict await.
+    }
+}
+
 async function checkOrderStatusOnce() {
     if (!state.order || state.step !== 3 || state.paymentState === 'paid') return;
     try {
@@ -464,6 +532,7 @@ async function checkOrderStatusOnce() {
             state.sessionCode = data.session.code;
             state.paymentState = 'paid';
             state.paymentNote = 'Thanh toán thành công';
+            await persistLocalSessionMeta(4);
             render();
             toast('Thanh toán thành công! Chuẩn bị bắt đầu lượt chụp.');
             return;
@@ -473,7 +542,8 @@ async function checkOrderStatusOnce() {
         if (attemptStatus === 'failed') {
             stopTimers();
             state.paymentState = 'failed';
-            state.paymentNote = 'Giao dịch chưa thành công hoặc đã hủy. Nhấn Thanh toán lại để tạo mã QR mới.';
+            state.paymentNote =
+                'Giao dịch chưa thành công hoặc đã hủy. Nhấn Thanh toán lại để tạo mã QR mới.';
             render();
             return;
         }
@@ -495,7 +565,10 @@ function startPaymentPolling() {
     const updateCountdown = () => {
         const el = content.querySelector('#payment-countdown');
         if (!el || !state.order?.expires_at) return;
-        const remainSec = Math.max(0, Math.floor((Date.parse(state.order.expires_at) - Date.now()) / 1000));
+        const remainSec = Math.max(
+            0,
+            Math.floor((Date.parse(state.order.expires_at) - Date.now()) / 1000)
+        );
         const mins = String(Math.floor(remainSec / 60)).padStart(2, '0');
         const secs = String(remainSec % 60).padStart(2, '0');
         el.textContent = remainSec > 0 ? `Còn ${mins}:${secs}` : 'Đã hết hạn';
@@ -510,7 +583,8 @@ function startPaymentPolling() {
         if (state.step === 3 && state.paymentState === 'pending' && pollAttempts < 320) {
             pollTimer = setTimeout(tick, 3000);
         } else if (pollAttempts >= 320 && state.paymentState === 'pending') {
-            state.paymentNote = 'Hết thời gian chờ tự động. Nhấn Kiểm tra lại hoặc liên hệ nhân viên.';
+            state.paymentNote =
+                'Hết thời gian chờ tự động. Nhấn Kiểm tra lại hoặc liên hệ nhân viên.';
             const statusEl = content.querySelector('#payment-status');
             if (statusEl) statusEl.textContent = state.paymentNote;
         }
@@ -533,7 +607,9 @@ function paymentScreen() {
                     <div class="price-row">
                         <span>Camera</span><strong>${e(currentCamera().name)}</strong>
                     </div>
-                    <div class="price-row"><span>Vị trí</span><strong>${e(config.booth)}</strong></div>
+                    <div class="price-row">
+                        <span>Vị trí</span><strong>${e(config.booth)}</strong>
+                    </div>
                     <div class="price-row total">
                         <span>Tổng thanh toán</span><strong>${money(total())}</strong>
                     </div>
@@ -587,9 +663,12 @@ function paymentScreen() {
         /* HTML */ `<div class="split-step">
             <div>
                 <span class="eyebrow">ĐƠN DỊCH VỤ ${e(order.order_code)}</span>
-                <h2>${e(order.package_name || currentFrame().name)} · ${order.print_copies} bản in</h2>
+                <h2>
+                    ${e(order.package_name || currentFrame().name)} · ${order.print_copies} bản in
+                </h2>
                 <div class="price-row">
-                    <span>Camera</span><strong>${e(order.filter_name || currentCamera().name)}</strong>
+                    <span>Camera</span
+                    ><strong>${e(order.filter_name || currentCamera().name)}</strong>
                 </div>
                 <div class="price-row">
                     <span>Vị trí</span><strong>${e(order.booth_name || config.booth)}</strong>
@@ -598,7 +677,8 @@ function paymentScreen() {
                     <span>Mã giao dịch</span><strong>${e(order.merchant_reference)}</strong>
                 </div>
                 <div class="price-row total">
-                    <span>${isPaidSuccess ? 'Số tiền đã thanh toán' : 'Tổng thanh toán'}</span><strong>${money(order.amount_vnd)}</strong>
+                    <span>${isPaidSuccess ? 'Số tiền đã thanh toán' : 'Tổng thanh toán'}</span
+                    ><strong>${money(order.amount_vnd)}</strong>
                 </div>
                 ${isPaidSuccess
                     ? `<div class="notice">Mã lượt chụp <strong>${e(state.sessionCode)}</strong> đã sẵn sàng. Hệ thống sẽ tự động mở bước chụp ảnh sau giây lát.</div>`
@@ -653,67 +733,136 @@ function paymentScreen() {
 }
 
 function captureScreen() {
+    const totalShots = captureCount();
+    const capturedCount = state.photos.length;
+    if (!isAuthMode) {
+        content.innerHTML =
+            heading(
+                '05',
+                'Cứ cười theo cách của bạn.',
+                'Chúng mình sẽ chụp 4 tấm. Mỗi tấm có 3 giây để bạn tạo dáng.'
+            ) +
+            /* HTML */ `<div class="capture-stage">
+                    <img
+                        id="sample-preview"
+                        src="${sample}"
+                        alt="Ảnh mẫu cho lượt chụp"
+                        style="filter:${e(currentCamera().filter)}"
+                    /><video
+                        id="camera-preview"
+                        autoplay
+                        playsinline
+                        muted
+                        hidden
+                        style="filter:${e(currentCamera().filter)}"
+                    ></video
+                    ><span class="capture-tag" id="capture-tag">Chế độ ảnh mẫu</span>
+                    <div class="countdown" id="countdown" hidden></div>
+                </div>
+                <div class="capture-actions">
+                    <button id="start-capture" class="button button-primary">
+                        Bắt đầu chụp 4 tấm</button
+                    ><button id="enable-camera" class="button button-outline">
+                        Dùng webcam của tôi
+                    </button>
+                </div>
+                <p class="shot-count" id="shot-count">
+                    Ảnh chỉ được giữ trong phiên trình duyệt này.
+                </p>`;
+        content.querySelector('#enable-camera').onclick = enableCamera;
+        content.querySelector('#start-capture').onclick = takePhotos;
+        return;
+    }
+
+    // Auth mode: strictly real webcam + IndexedDB checkpoints, ZERO sample fallback.
+    const resumeLabel =
+        capturedCount > 0
+            ? `Chụp tiếp tấm ${capturedCount + 1} / ${totalShots}`
+            : `Bắt đầu chụp ${totalShots} tấm`;
+
     content.innerHTML =
         heading(
             '05',
             'Cứ cười theo cách của bạn.',
-            'Chúng mình sẽ chụp 4 tấm. Mỗi tấm có 3 giây để bạn tạo dáng.'
+            `Chúng mình sẽ chụp ${totalShots} tấm. Mỗi tấm có 3 giây để bạn tạo dáng.`
         ) +
         /* HTML */ `<div class="capture-stage">
-                <img
-                    id="sample-preview"
-                    src="${sample}"
-                    alt="Ảnh mẫu cho lượt chụp"
-                    style="filter:${e(currentCamera().filter)}"
-                /><video
+                <video
                     id="camera-preview"
                     autoplay
                     playsinline
                     muted
-                    hidden
                     style="filter:${e(currentCamera().filter)}"
                 ></video
-                ><span class="capture-tag" id="capture-tag">Chế độ ảnh mẫu</span>
+                ><span class="capture-tag" id="capture-tag">Đang kết nối camera...</span>
                 <div class="countdown" id="countdown" hidden></div>
             </div>
+            ${cameraDisconnected
+                ? `<div class="notice" style="max-width:670px;margin:14px auto 0;">Mất kết nối camera giữa chừng. ${capturedCount} ảnh đã chụp vẫn được lưu an toàn trên máy. Hãy cấp quyền hoặc kết nối lại camera để tiếp tục.</div>`
+                : ''}
             <div class="capture-actions">
-                <button id="start-capture" class="button button-primary">Bắt đầu chụp 4 tấm</button
+                <button id="start-capture" class="button button-primary" disabled>
+                    ${e(resumeLabel)}</button
                 ><button id="enable-camera" class="button button-outline">
-                    Dùng webcam của tôi
+                    Kết nối lại camera
                 </button>
             </div>
             <p class="shot-count" id="shot-count">
-                ${isAuthMode
-                    ? `Mã lượt chụp: ${e(state.sessionCode || '')} · Đồng bộ Storage sẽ triển khai ở Phase 4.`
-                    : 'Ảnh chỉ được giữ trong phiên trình duyệt này.'}
+                Mã lượt chụp: <strong>${e(state.sessionCode || '')}</strong> · Đã lưu tạm ${capturedCount}/${totalShots} ảnh trên máy chụp.
             </p>`;
+
     content.querySelector('#enable-camera').onclick = enableCamera;
     content.querySelector('#start-capture').onclick = takePhotos;
+    enableCamera();
 }
 
 async function enableCamera() {
     const button = content.querySelector('#enable-camera');
-    button.disabled = true;
     const captureButton = content.querySelector('#start-capture');
-    captureButton.disabled = true;
+    const tag = content.querySelector('#capture-tag');
+    if (button) button.disabled = true;
+    if (captureButton) captureButton.disabled = true;
     try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error('unsupported');
+        stopCamera();
         stream = await navigator.mediaDevices.getUserMedia({
             video: { facingMode: 'user' },
             audio: false,
         });
+        cameraDisconnected = false;
+        const track = stream.getVideoTracks()[0];
+        if (track) {
+            track.addEventListener('ended', () => {
+                cameraDisconnected = true;
+                stopCamera();
+                if (!state.busy && state.step === 4) {
+                    render();
+                }
+            });
+        }
         const video = content.querySelector('#camera-preview');
         video.srcObject = stream;
         video.hidden = false;
         await video.play();
-        content.querySelector('#sample-preview').hidden = true;
-        content.querySelector('#capture-tag').textContent = 'Webcam của bạn';
+        const sampleImg = content.querySelector('#sample-preview');
+        if (sampleImg) sampleImg.hidden = true;
+        if (tag) tag.textContent = 'Camera đã sẵn sàng';
+        if (captureButton) captureButton.disabled = false;
     } catch {
         stopCamera();
-        button.disabled = false;
-        toast('Chưa mở được webcam. Cho phép camera trong trình duyệt hoặc tiếp tục bằng ảnh mẫu.');
+        cameraDisconnected = isAuthMode;
+        if (tag) tag.textContent = isAuthMode ? 'Chưa có quyền camera' : 'Chế độ ảnh mẫu';
+        if (button) button.disabled = false;
+        if (!isAuthMode && captureButton) {
+            captureButton.disabled = false;
+        }
+        toast(
+            isAuthMode
+                ? 'Không mở được camera. Vui lòng cấp quyền camera hoặc liên hệ nhân viên.'
+                : 'Chưa mở được webcam. Cho phép camera trong trình duyệt hoặc tiếp tục bằng ảnh mẫu.'
+        );
     } finally {
-        captureButton.disabled = false;
+        if (button) button.disabled = false;
     }
 }
 
@@ -723,11 +872,30 @@ function stopCamera() {
     stream = null;
 }
 
+function canvasToBlob(canvas, type, quality) {
+    return new Promise((resolve, reject) => {
+        canvas.toBlob(
+            (blob) => (blob ? resolve(blob) : reject(new Error('Không tạo được tệp ảnh.'))),
+            type,
+            quality
+        );
+    });
+}
+
 async function takePhotos() {
     if (state.busy || !state.paid) return;
+    if (isAuthMode && (!stream || !stream.active)) {
+        toast('Camera chưa sẵn sàng. Hãy kết nối camera trước khi chụp.');
+        return;
+    }
+
     state.busy = true;
-    state.photos = [];
+    if (!isAuthMode) {
+        state.photos = [];
+    }
     content.querySelectorAll('button').forEach((button) => (button.disabled = true));
+    const totalShots = captureCount();
+
     try {
         if (isAuthMode && state.sessionCode) {
             const res = await fetch('api/kiosk/session-state.php', {
@@ -747,15 +915,25 @@ async function takePhotos() {
         const source = stream
             ? content.querySelector('video')
             : content.querySelector('#sample-preview');
+        if (!source) throw new Error('missing_source');
         if (source instanceof HTMLImageElement) await source.decode();
+
         const counter = content.querySelector('#countdown');
-        for (let index = 0; index < 4; index++) {
-            content.querySelector('#shot-count').textContent = `Chuẩn bị chụp tấm ${index + 1} / 4`;
+        for (let index = state.photos.length; index < totalShots; index++) {
+            content.querySelector('#shot-count').textContent =
+                `Chuẩn bị chụp tấm ${index + 1} / ${totalShots}`;
             counter.hidden = false;
             for (let seconds = 3; seconds > 0; seconds--) {
+                if (isAuthMode && (!stream || !stream.active || source.readyState < 2)) {
+                    throw new Error('camera_disconnected');
+                }
                 counter.textContent = seconds;
-                await wait(1000);
+                await wait(isAuthMode ? 650 : 1000);
             }
+            if (isAuthMode && (!stream || !stream.active || source.readyState < 2)) {
+                throw new Error('camera_disconnected');
+            }
+
             const canvas = document.createElement('canvas');
             canvas.width = 800;
             canvas.height = 600;
@@ -763,8 +941,9 @@ async function takePhotos() {
             context.filter = currentCamera().filter;
             const width = source.videoWidth || source.naturalWidth;
             const height = source.videoHeight || source.naturalHeight;
-            const cropHeight = Math.min(height, width * 0.75),
-                cropWidth = cropHeight / 0.75;
+            if (!width || !height) throw new Error('camera_disconnected');
+            const cropHeight = Math.min(height, width * 0.75);
+            const cropWidth = cropHeight / 0.75;
             if (stream) {
                 context.translate(800, 0);
                 context.scale(-1, 1);
@@ -780,19 +959,40 @@ async function takePhotos() {
                 800,
                 600
             );
-            state.photos.push(canvas.toDataURL('image/jpeg', 0.85));
+
+            if (isAuthMode) {
+                const slot = `shot_${index + 1}`;
+                const blob = await canvasToBlob(canvas, 'image/jpeg', 0.9);
+                await idb.saveShotBlob(state.sessionCode, slot, blob, 'image/jpeg');
+                state.localBlobs[slot] = blob;
+                state.photos.push(URL.createObjectURL(blob));
+                await persistLocalSessionMeta(4);
+            } else {
+                state.photos.push(canvas.toDataURL('image/jpeg', 0.85));
+            }
             counter.textContent = '✓';
             await wait(250);
         }
+
         stopCamera();
         state.step = 5;
         state.busy = false;
+        await persistLocalSessionMeta(5);
         render();
-    } catch {
+    } catch (err) {
         state.busy = false;
         stopCamera();
+        if (err && err.message === 'camera_disconnected') {
+            cameraDisconnected = true;
+            toast('Camera bị ngắt kết nối. Các ảnh đã chụp vẫn được giữ trong IndexedDB.');
+        } else {
+            toast(
+                isAuthMode
+                    ? 'Không ghi được ảnh vào bộ nhớ tạm hoặc camera gặp sự cố. Hãy kiểm tra lại.'
+                    : 'Không tải được ảnh. Vui lòng thử chụp lại.'
+            );
+        }
         render();
-        toast('Không tải được ảnh. Vui lòng thử chụp lại.');
     }
 }
 
@@ -842,26 +1042,30 @@ function decorateScreen() {
         (button) =>
             (button.onclick = () => {
                 state.color = button.dataset.color;
+                persistLocalSessionMeta(5);
                 render();
             })
     );
-    content.querySelector('#caption').oninput = (event) => (state.caption = event.target.value);
+    content.querySelector('#caption').oninput = (event) => {
+        state.caption = event.target.value.slice(0, 48);
+        persistLocalSessionMeta(5);
+    };
 }
 
 async function makeStrip() {
-    const canvas = document.createElement('canvas'),
-        grid = state.frame === 'grid';
+    const canvas = document.createElement('canvas');
+    const grid = state.frame === 'grid';
     canvas.width = grid ? 920 : 480;
     canvas.height = grid ? 830 : 1500;
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = state.color;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    for (let index = 0; index < 4; index++) {
+    for (let index = 0; index < captureCount(); index++) {
         const img = new Image();
         img.src = state.photos[index];
         await img.decode();
-        const width = grid ? 420 : 432,
-            height = grid ? 315 : 324;
+        const width = grid ? 420 : 432;
+        const height = grid ? 315 : 324;
         ctx.drawImage(
             img,
             grid ? 28 + (index % 2) * 444 : 24,
@@ -879,105 +1083,482 @@ async function makeStrip() {
     return canvas;
 }
 
+async function syncSessionToCloud() {
+    if (!isAuthMode || !state.sessionCode || syncInProgress) return;
+    syncInProgress = true;
+    state.syncError = '';
+    state.missingLocalData = false;
+    updateSyncStatusDom();
+
+    try {
+        await fetch('api/kiosk/session-state.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_code: state.sessionCode, action: 'syncing' }),
+        });
+
+        // Always inspect server progress first so retries skip already-stored objects
+        // and packages with deliver_shots=false (1/1) only upload `final`.
+        const progRes = await fetch(
+            `api/kiosk/session-progress.php?session_code=${encodeURIComponent(state.sessionCode)}`,
+            { cache: 'no-store' }
+        );
+        if (!progRes.ok) throw new Error('Không đọc được tiến độ đồng bộ từ máy chủ.');
+        const prog = await progRes.json();
+        if (!prog.ok) throw new Error(prog.error || 'Lỗi tiến độ');
+        state.sync = { ...(state.sync || {}), ...prog };
+        updateSyncStatusDom();
+
+        const idbBlobs = await idb.getSessionBlobs(state.sessionCode);
+        const filesToSync = (prog.files || []).filter((f) => f.state !== 'stored');
+
+        for (const item of filesToSync) {
+            const slot = item.slot;
+            const localEntry = idbBlobs[slot];
+            const blob = localEntry?.blob || (slot === 'final' ? state.finalBlob : state.localBlobs[slot]);
+            if (!blob) {
+                state.missingLocalData = true;
+                throw new Error(`Không còn bản tạm trên máy chụp cho vị trí ${slot}.`);
+            }
+
+            const form = new FormData();
+            form.append('session_code', state.sessionCode);
+            form.append('slot', slot);
+            form.append('file', blob, `${slot}.${slot === 'final' ? 'png' : 'jpg'}`);
+
+            const upRes = await fetch('api/kiosk/upload-photo.php', {
+                method: 'POST',
+                body: form,
+            });
+            const upData = await upRes.json();
+            if (!upRes.ok || !upData.ok) {
+                throw new Error(upData.message || `Tải lên ${slot} thất bại.`);
+            }
+            await idb.markBlobUploaded(state.sessionCode, slot);
+            state.sync = {
+                ...(state.sync || {}),
+                stored_files: upData.stored_files,
+                required_files: upData.required_files,
+                missing_slots: upData.missing_slots,
+                progress_status: upData.progress_status,
+                expires_at: upData.expires_at,
+            };
+            updateSyncStatusDom();
+        }
+
+        // All required deliverable slots are stored -> finalize print queue + Gallery QR link.
+        const finRes = await fetch('api/kiosk/finalize-session.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                session_code: state.sessionCode,
+                frame_color: state.color,
+                caption: state.caption,
+                queue_print: true,
+            }),
+        });
+        const finData = await finRes.json();
+        if (!finRes.ok || !finData.ok) {
+            throw new Error(finData.error || 'Chưa hoàn tất được lượt chụp.');
+        }
+
+        state.sync = { ...(state.sync || {}), ...finData };
+        if (finData.complete) {
+            await idb.deleteSession(state.sessionCode);
+            config.active_session = null;
+            if (config.booth_info) {
+                config.booth_info.has_active_session = false;
+                config.booth_info.active_session_code = null;
+            }
+        }
+    } catch (err) {
+        state.syncError = err?.message || 'Mất kết nối khi đồng bộ ảnh lên Storage.';
+    } finally {
+        syncInProgress = false;
+        if (state.step === 6) {
+            updateSyncStatusDom();
+        }
+    }
+}
+
+function updateSyncStatusDom() {
+    if (!isAuthMode || state.step !== 6) return;
+    const sync = state.sync || {};
+    const required = Number(sync.required_files ?? (deliverShots() ? captureCount() + 1 : 1));
+    const stored = Number(sync.stored_files ?? 0);
+    const complete = Boolean(sync.complete || (stored > 0 && stored === required));
+
+    const badge = content.querySelector('#sync-badge');
+    const stageText = content.querySelector('#sync-stage-text');
+    const qrTarget = content.querySelector('#download-qr');
+    const qrNote = content.querySelector('#qr-note');
+    const retryBtn = content.querySelector('#retry-sync-btn');
+    const handoffBtn = content.querySelector('#handoff-sync-btn');
+    const printNotice = content.querySelector('#print-notice');
+    const newBtn = content.querySelector('#new-session');
+
+    if (badge) {
+        badge.className = `badge ${complete ? 'success' : state.syncError ? 'danger' : 'warning'}`;
+        badge.textContent = complete
+            ? `Đã lưu đủ ${stored}/${required} ảnh`
+            : state.syncError
+              ? `Đang tạm dừng đồng bộ (${stored}/${required})`
+              : `Đang đồng bộ ảnh (${stored}/${required})`;
+    }
+
+    if (stageText) {
+        const shotsDone = state.photos.length >= captureCount();
+        const finalDone = Boolean(state.finalPreviewUrl || state.finalBlob || sync.stored_files > 0);
+        const parts = [
+            shotsDone ? `Đã chụp ${captureCount()}/${captureCount()}` : 'Đang khôi phục',
+            finalDone ? 'Đã ghép ảnh' : 'Đang ghép ảnh',
+            complete ? `Đã bàn giao đủ ${stored}/${required} tệp` : `Đồng bộ Storage: ${stored}/${required}`,
+        ];
+        stageText.textContent = parts.join(' · ') + (state.syncError ? ` · Lỗi: ${state.syncError}` : '');
+    }
+
+    if (printNotice) {
+        const pj = sync.print_job;
+        printNotice.textContent = pj
+            ? `${pj.note} (Trạng thái: ${pj.status} — chưa có kết nối máy in vật lý).`
+            : `Yêu cầu in ${state.copies} bản sẽ được xếp hàng đợi (chờ máy in vật lý, không giả lập in thành công).`;
+    }
+
+    if (qrTarget && qrNote) {
+        if (complete && sync.gallery_url) {
+            drawQr(qrTarget, sync.gallery_url);
+            qrNote.innerHTML = `Quét mã QR bằng điện thoại để tải ảnh (hạn 7 ngày). <a href="${e(sync.gallery_url)}">Mở trang nhận ảnh</a>`;
+        } else if (complete && sync.link_already_exists) {
+            qrTarget.textContent = 'Bộ ảnh đã lưu đủ. Liên kết QR đã tạo trước đó.';
+            qrNote.textContent = 'Nếu khách chưa nhận được QR, nhân viên có thể tra cứu và cấp lại trên trang Quản lý.';
+        } else if (state.missingLocalData) {
+            qrTarget.textContent = 'Không còn bản tạm để phục hồi';
+            qrNote.textContent = 'Vui lòng liên hệ nhân viên kiểm tra trạng thái lưu trữ.';
+        } else {
+            qrTarget.textContent = state.syncError
+                ? 'Chờ kết nối lại để tiếp tục đồng bộ...'
+                : 'Đang đồng bộ đủ ảnh để tạo QR...';
+            qrNote.textContent = 'Ảnh được giữ an toàn trong IndexedDB và tự động tải lên khi có mạng.';
+        }
+    }
+
+    if (retryBtn) {
+        retryBtn.hidden = complete || state.missingLocalData;
+        retryBtn.disabled = syncInProgress;
+    }
+    if (handoffBtn) {
+        handoffBtn.hidden = complete;
+        handoffBtn.disabled = syncInProgress;
+    }
+    if (newBtn) {
+        newBtn.disabled = !complete && !state.missingLocalData;
+    }
+}
+
 async function finishScreen() {
+    if (!isAuthMode) {
+        content.innerHTML =
+            heading(
+                '07',
+                'Kỷ niệm đã sẵn sàng mang về.',
+                'Giữ một bản cho mình, gửi một bản cho người bạn thương.'
+            ) +
+            /* HTML */ `<div class="finish-view">
+                <div class="finish-grid">
+                    <div id="finished-photo"></div>
+                    <div>
+                        <span class="badge success">Đã hoàn tất lượt chụp</span>
+                        <h2 style="margin-top:20px">Nhận ảnh số của bạn</h2>
+                        <div class="qr-box" id="download-qr"></div>
+                        <p class="demo-label">Bản local: mở trang nhận ảnh trên cùng trình duyệt.</p>
+                        <div class="payment-actions">
+                            <button id="download-strip" class="button button-primary" disabled>
+                                Tải ảnh PNG</button
+                            ><a class="button button-outline" href="gallery.php">Mở trang nhận ảnh</a>
+                        </div>
+                    </div>
+                </div>
+                <div class="notice">
+                    Đã mô phỏng yêu cầu in ${state.copies} bản. Chưa kết nối máy in hoặc lưu ảnh lên
+                    máy chủ.
+                </div>
+                <button id="new-session" class="button button-quiet" style="margin-top:15px">
+                    Bắt đầu lượt chụp mới
+                </button>
+            </div>`;
+        try {
+            const canvas = await makeStrip();
+            content.querySelector('#finished-photo').append(canvas);
+            const result = {
+                strip: canvas.toDataURL('image/png'),
+                photos: state.photos,
+                camera: currentCamera().name,
+                frame: currentFrame().name,
+                copies: state.copies,
+                createdAt: new Date().toISOString(),
+            };
+            try {
+                sessionStorage.setItem('photorain.gallery', JSON.stringify(result));
+            } catch {
+                toast('Bộ nhớ trình duyệt đã đầy. Bạn vẫn có thể tải ảnh trực tiếp tại đây.');
+            }
+            drawQr(content.querySelector('#download-qr'), new URL('gallery.php', location.href).href);
+            const button = content.querySelector('#download-strip');
+            button.disabled = false;
+            button.onclick = () => download(result.strip, 'photo-rain.png');
+        } catch {
+            toast('Chưa ghép được ảnh. Vui lòng thử lại.');
+        }
+        content.querySelector('#new-session').onclick = resetKioskSession;
+        return;
+    }
+
+    // Auth mode: save final composite in IndexedDB, sync slots to Storage, show real Gallery QR.
     content.innerHTML =
         heading(
             '07',
-            'Kỷ niệm đã sẵn sàng mang về.',
+            'Kỷ niệm đang được lưu giữ.',
             'Giữ một bản cho mình, gửi một bản cho người bạn thương.'
         ) +
         /* HTML */ `<div class="finish-view">
             <div class="finish-grid">
                 <div id="finished-photo"></div>
                 <div>
-                    <span class="badge success">Đã hoàn tất lượt chụp</span>
-                    <h2 style="margin-top:20px">Nhận ảnh số của bạn</h2>
-                    <div class="qr-box" id="download-qr"></div>
-                    <p class="demo-label">
-                        ${isAuthMode
-                            ? 'Lượt chụp đã hoàn tất. Tải lên Storage và QR nhận ảnh đa thiết bị sẽ mở ở Phase 4.'
-                            : 'Bản local: mở trang nhận ảnh trên cùng trình duyệt.'}
-                    </p>
-                    <div class="payment-actions">
-                        <button id="download-strip" class="button button-primary" disabled>
-                            Tải ảnh PNG</button
-                        ><a class="button button-outline" href="gallery.php">Mở trang nhận ảnh</a>
+                    <span id="sync-badge" class="badge warning">Đang chuẩn bị đồng bộ...</span>
+                    <p id="sync-stage-text" class="demo-label" style="margin-top:10px;"></p>
+                    <h2 style="margin-top:16px">Nhận ảnh số của bạn</h2>
+                    <div class="qr-box" id="download-qr">Đang xử lý...</div>
+                    <p id="qr-note" class="demo-label" style="margin-top:10px;"></p>
+                    <div class="payment-actions" style="margin-top:12px;">
+                        <button id="download-strip" class="button button-outline" disabled>
+                            Xuất ảnh PNG cục bộ
+                        </button>
+                        <button id="retry-sync-btn" class="button button-primary" type="button">
+                            Thử đồng bộ lại
+                        </button>
+                        <button id="handoff-sync-btn" class="button button-quiet" type="button" hidden>
+                            Chuyển đồng bộ nền &amp; giải phóng máy
+                        </button>
                     </div>
                 </div>
             </div>
-            <div class="notice">
-                ${isAuthMode
-                    ? `Đã ghi nhận hoàn tất lượt ${e(state.sessionCode || '')} (${state.copies} bản in). Lưu ảnh lên Supabase Storage thuộc Phase 4.`
-                    : `Đã mô phỏng yêu cầu in ${state.copies} bản. Chưa kết nối máy in hoặc lưu ảnh lên máy chủ.`}
-            </div>
-            <button id="new-session" class="button button-quiet" style="margin-top:15px">
+            <div class="notice" id="print-notice" style="margin-top:18px;"></div>
+            <button id="new-session" class="button button-primary" style="margin-top:16px" disabled>
                 Bắt đầu lượt chụp mới
             </button>
         </div>`;
 
-    if (isAuthMode && state.sessionCode) {
-        fetch('api/kiosk/session-state.php', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ session_code: state.sessionCode, action: 'complete' }),
-        }).catch(() => {});
+    try {
+        const idbBlobs = await idb.getSessionBlobs(state.sessionCode);
+        if (idbBlobs.final?.blob) {
+            state.finalBlob = idbBlobs.final.blob;
+            if (!state.finalPreviewUrl) {
+                state.finalPreviewUrl = URL.createObjectURL(state.finalBlob);
+            }
+            const img = new Image();
+            img.src = state.finalPreviewUrl;
+            img.alt = 'Ảnh thành phẩm';
+            img.style.maxWidth = '100%';
+            content.querySelector('#finished-photo').append(img);
+        } else if (state.photos.length >= captureCount()) {
+            const canvas = await makeStrip();
+            content.querySelector('#finished-photo').append(canvas);
+            const finalBlob = await canvasToBlob(canvas, 'image/png', 1);
+            await idb.saveShotBlob(state.sessionCode, 'final', finalBlob, 'image/png');
+            state.finalBlob = finalBlob;
+            state.finalPreviewUrl = URL.createObjectURL(finalBlob);
+            await persistLocalSessionMeta(6);
+        } else {
+            state.missingLocalData = true;
+            state.syncError = 'Không còn ảnh nguồn trên máy chụp để dựng lại ảnh ghép.';
+        }
+
+        const dlBtn = content.querySelector('#download-strip');
+        if (state.finalPreviewUrl) {
+            dlBtn.disabled = false;
+            dlBtn.onclick = () => download(state.finalPreviewUrl, `${state.order?.order_code || 'photo-rain'}.png`);
+        }
+    } catch {
+        state.syncError = 'Chưa ghép hoặc lưu tạm được ảnh thành phẩm.';
     }
 
-    try {
-        const canvas = await makeStrip();
-        content.querySelector('#finished-photo').append(canvas);
-        const result = {
-            strip: canvas.toDataURL('image/png'),
-            photos: state.photos,
-            camera: currentCamera().name,
-            frame: currentFrame().name,
-            copies: state.copies,
-            createdAt: new Date().toISOString(),
-        };
-        try {
-            sessionStorage.setItem('photorain.gallery', JSON.stringify(result));
-        } catch {
-            toast('Bộ nhớ trình duyệt đã đầy. Bạn vẫn có thể tải ảnh trực tiếp tại đây.');
+    content.querySelector('#retry-sync-btn').onclick = () => syncSessionToCloud();
+    content.querySelector('#handoff-sync-btn').onclick = async () => {
+        const issue = state.missingLocalData ? 'local_copy_lost' : 'awaiting_kiosk';
+        if (!state.missingLocalData) {
+            await persistLocalSessionMeta(6, true);
         }
-        drawQr(content.querySelector('#download-qr'), new URL('gallery.php', location.href).href);
-        const button = content.querySelector('#download-strip');
-        button.disabled = false;
-        button.onclick = () => download(result.strip, 'photo-rain.png');
-    } catch {
-        toast('Chưa ghép được ảnh. Vui lòng thử lại.');
+        try {
+            await fetch('api/kiosk/handoff-recovery.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ session_code: state.sessionCode, issue }),
+            });
+            toast('Đã chuyển lượt sang hàng đợi phục hồi và giải phóng máy chụp.');
+            resetKioskSession();
+        } catch {
+            toast('Không kết nối được máy chủ để giải phóng máy.');
+        }
+    };
+    content.querySelector('#new-session').onclick = resetKioskSession;
+
+    updateSyncStatusDom();
+    if (!state.missingLocalData) {
+        await syncSessionToCloud();
     }
-    content.querySelector('#new-session').onclick = () => {
-        Object.assign(state, {
-            step: 0,
-            camera: defaultCameraId(),
-            frame: defaultFrameId(),
-            copies: defaultCopies(),
-            paid: false,
-            photos: [],
-            color: '#ffffff',
-            caption: 'a little moment, a lot of joy.',
-            busy: false,
-            order: null,
-            paymentState: 'idle',
-            paymentNote: '',
-            sessionCode: null,
-        });
+}
+
+function resetKioskSession() {
+    stopCamera();
+    stopTimers();
+    revokePreviewUrls();
+    Object.assign(state, {
+        step: 0,
+        camera: defaultCameraId(),
+        frame: defaultFrameId(),
+        copies: defaultCopies(),
+        paid: false,
+        photos: [],
+        localBlobs: {},
+        color: '#ffffff',
+        caption: 'a little moment, a lot of joy.',
+        busy: false,
+        order: null,
+        paymentState: 'idle',
+        paymentNote: '',
+        sessionCode: null,
+        sync: null,
+        syncError: '',
+        missingLocalData: false,
+        finalPreviewUrl: null,
+        finalBlob: null,
+    });
+    if (!isAuthMode) {
         try {
             sessionStorage.removeItem('photorain.gallery');
         } catch {}
-        render();
-    };
+    }
+    render();
+}
+
+async function resumeBackgroundRecoverySessions() {
+    if (!isAuthMode || !navigator.onLine) return;
+    try {
+        const bgSessions = await idb.listBackgroundSessions();
+        for (const meta of bgSessions) {
+            const code = meta.session_code;
+            const progRes = await fetch(`api/kiosk/session-progress.php?session_code=${encodeURIComponent(code)}`, {
+                cache: 'no-store',
+            });
+            if (!progRes.ok) continue;
+            const prog = await progRes.json();
+            if (!prog.ok) continue;
+            const blobs = await idb.getSessionBlobs(code);
+            let allUploaded = true;
+            for (const file of prog.files || []) {
+                if (file.state === 'stored') continue;
+                const entry = blobs[file.slot];
+                if (!entry?.blob) {
+                    allUploaded = false;
+                    continue;
+                }
+                const form = new FormData();
+                form.append('session_code', code);
+                form.append('slot', file.slot);
+                form.append('file', entry.blob, `${file.slot}.jpg`);
+                const upRes = await fetch('api/kiosk/upload-photo.php', { method: 'POST', body: form });
+                if (upRes.ok) {
+                    await idb.markBlobUploaded(code, file.slot);
+                } else {
+                    allUploaded = false;
+                }
+            }
+            if (allUploaded) {
+                const finRes = await fetch('api/kiosk/finalize-session.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        session_code: code,
+                        frame_color: meta.color || '#ffffff',
+                        caption: meta.caption || '',
+                        queue_print: true,
+                    }),
+                });
+                const finData = await finRes.json();
+                if (finRes.ok && finData.complete) {
+                    await idb.deleteSession(code);
+                }
+            }
+        }
+    } catch {
+        // Silent background recovery; retry on next online or page load.
+    }
+}
+
+async function boot() {
+    if (isAuthMode && config.paired && config.active_session) {
+        const active = config.active_session;
+        const order = active.order || {};
+        state.paid = true;
+        state.paymentState = 'paid';
+        state.sessionCode = active.session_code;
+        state.order = {
+            ...order,
+            order_code: order.code,
+        };
+        state.camera = order.filter_code || defaultCameraId();
+        state.frame = order.frame_code || defaultFrameId();
+        state.copies = Number(order.print_copies || defaultCopies());
+        state.sync = active;
+
+        let localMeta = null;
+        let localBlobs = {};
+        try {
+            localMeta = await idb.getSessionMeta(state.sessionCode);
+            localBlobs = await idb.getSessionBlobs(state.sessionCode);
+        } catch {}
+
+        state.color = localMeta?.color || active.frame_color || '#ffffff';
+        state.caption = localMeta?.caption || active.caption || 'a little moment, a lot of joy.';
+
+        const neededShots = captureCount();
+        for (let i = 1; i <= neededShots; i++) {
+            const slot = `shot_${i}`;
+            if (localBlobs[slot]?.blob) {
+                state.localBlobs[slot] = localBlobs[slot].blob;
+                state.photos.push(URL.createObjectURL(localBlobs[slot].blob));
+            } else {
+                break;
+            }
+        }
+
+        if (active.session_status === 'syncing' || localMeta?.step === 6 || Boolean(localBlobs.final?.blob)) {
+            state.step = 6;
+        } else if (state.photos.length >= neededShots) {
+            state.step = 5;
+        } else {
+            state.step = 4;
+        }
+        toast(`Đã khôi phục lượt chụp ${state.sessionCode}.`);
+    } else if (isAuthMode && config.paired) {
+        resumeBackgroundRecoverySessions();
+    }
+
+    render();
 }
 
 back.onclick = () => {
     if (state.step > 0 && state.step < 4 && !state.busy) {
-        if (state.step === 3) {
+        if (state.step === 3 && state.paymentState !== 'paid') {
             stopTimers();
             state.order = null;
             state.paymentState = 'idle';
+            state.step--;
+            render();
+        } else if (state.step < 3) {
+            state.step--;
+            render();
         }
-        state.step--;
-        render();
     }
 };
 next.onclick = () => {
@@ -987,8 +1568,20 @@ next.onclick = () => {
         return;
     }
     state.step++;
+    if (isAuthMode && state.step === 6) {
+        persistLocalSessionMeta(6);
+    }
     render();
 };
+
+window.addEventListener('online', () => {
+    if (isAuthMode && state.step === 6 && state.sessionCode) {
+        syncSessionToCloud();
+    } else if (isAuthMode && config.paired && !state.sessionCode) {
+        resumeBackgroundRecoverySessions();
+    }
+});
+
 document.querySelector('#help-button').onclick = () =>
     document.querySelector('#help-dialog').showModal();
 window.addEventListener('pagehide', () => {
@@ -996,4 +1589,4 @@ window.addEventListener('pagehide', () => {
     stopTimers();
 });
 initDialogs();
-render();
+boot();

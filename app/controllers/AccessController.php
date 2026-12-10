@@ -6,7 +6,7 @@ final class AccessController
     public static function handle(array $config, bool $admin, ?SupabaseClient $client = null): bool
     {
         $settings = $client ? [] : ServerSettings::load(dirname(__DIR__, 2) . '/.env');
-        if (($settings['PHOTORAIN_MODE'] ?? '') === 'demo' && ServerSettings::isLocalLoopback()) {
+        if (($settings['PHOTORAIN_MODE'] ?? '') === 'demo' && ServerSettings::isDirectLocalRequest()) {
             return false;
         }
         header('Cache-Control: no-store');
@@ -37,11 +37,15 @@ final class AccessController
         $filters = [];
         $packages = [];
         $packagePrices = [];
+        $collectionsSearch = ['items' => [], 'total' => 0];
+        $collectionDetail = null;
         $issuedKioskToken = '';
         $issuedBoothName = '';
+        $reissuedGalleryUrl = '';
+        $reissuedExpiresAt = '';
         $site = '';
         $page = is_string($_GET['page'] ?? null) ? $_GET['page'] : (is_string($_POST['page'] ?? null) ? $_POST['page'] : 'overview');
-        $allowedPages = ['overview', 'orders', 'equipment', 'catalogue', 'accounts', 'operations'];
+        $allowedPages = ['overview', 'orders', 'photos', 'equipment', 'catalogue', 'accounts', 'operations'];
         if (!in_array($page, $allowedPages, true)) {
             $page = 'overview';
         }
@@ -54,8 +58,9 @@ final class AccessController
             'media' => 'Media',
         ];
         $action = $_POST['action'] ?? '';
-        $ownerOnlyActions = ['account', 'lock', 'unlock', 'update_package_price'];
+        $ownerOnlyActions = ['account', 'lock', 'unlock', 'update_package_price', 'set_photo_support'];
         $managerActions = ['booth_status', 'issue_kiosk_token', 'revoke_kiosk_token', 'release_booth_session'];
+        $photoSupportActions = ['reissue_qr', 'mark_recovery_issue', 'verify_collection_storage'];
 
         try {
             if (!$secure && !ServerSettings::isLocalLoopback()) {
@@ -94,7 +99,7 @@ final class AccessController
                 $token = $_SESSION['auth']['access_token'];
                 $branches = $client->select('branches', ['select' => 'id,name', 'order' => 'name,id'], $token);
                 $site = (string) ($_POST['branch'] ?? $_GET['branch'] ?? ($branches[0]['id'] ?? ''));
-                $assignments = $client->select('branch_memberships', ['select' => 'branch_id,role'], $token);
+                $assignments = $client->select('branch_memberships', ['select' => 'branch_id,role,photo_support'], $token);
                 foreach ($assignments as $row) {
                     if ($row['branch_id'] === $site && isset($roles[$row['role']])
                         && (!$admin || in_array($row['role'], ['owner', 'manager'], true))) {
@@ -103,9 +108,14 @@ final class AccessController
                     }
                 }
                 $role = $membership['role'] ?? '';
+                $canPhotoSupport = in_array($role, ['owner', 'manager'], true)
+                    || ($role === 'staff' && !empty($membership['photo_support']));
+
                 if (!$membership
                     || (in_array($action, $ownerOnlyActions, true) && (!$admin || $role !== 'owner'))
-                    || (in_array($action, $managerActions, true) && (!$admin || !in_array($role, ['owner', 'manager'], true)))) {
+                    || (in_array($action, $managerActions, true) && (!$admin || !in_array($role, ['owner', 'manager'], true)))
+                    || (in_array($action, $photoSupportActions, true) && !$canPhotoSupport)
+                    || ($page === 'photos' && !$canPhotoSupport)) {
                     http_response_code(403);
                     throw new RuntimeException('Access denied');
                 }
@@ -123,6 +133,14 @@ final class AccessController
                 if ($admin && $role === 'owner' && in_array($action, ['lock', 'unlock'], true)) {
                     $client->lockEmployee($token, (string) $_POST['email'], $action === 'lock');
                     $message = 'Đã cập nhật trạng thái tài khoản.';
+                }
+                if ($action === 'set_photo_support') {
+                    $client->rpc('set_photo_support', $token, [
+                        'site' => $site,
+                        'employee_email' => (string) ($_POST['email'] ?? ''),
+                        'enabled' => (($_POST['enabled'] ?? '0') === '1'),
+                    ]);
+                    $message = 'Đã cập nhật quyền hỗ trợ ảnh khách (UC03).';
                 }
 
                 // Phase 3 management actions.
@@ -171,8 +189,62 @@ final class AccessController
                     $message = 'Đã cập nhật bảng giá dịch vụ mới (không ảnh hưởng đơn đã tạo).';
                 }
 
+                // Phase 4 photo support actions.
+                $selectedCollectionId = trim((string) ($_POST['collection_id'] ?? $_GET['collection'] ?? ''));
+                if ($action === 'reissue_qr' && $selectedCollectionId !== '') {
+                    $rawGalleryToken = KioskAuth::generateToken();
+                    $res = $client->rpc('reissue_gallery_link', $token, [
+                        'site' => $site,
+                        'p_collection_id' => $selectedCollectionId,
+                        'p_new_token_hash' => KioskAuth::hashToken($rawGalleryToken),
+                        'p_reason' => (string) ($_POST['reason'] ?? 'unreadable_qr'),
+                        'p_verification_method' => (string) ($_POST['verification_method'] ?? 'payment_proof'),
+                        'p_note' => (string) ($_POST['verification_note'] ?? ''),
+                    ]);
+                    $reissuedGalleryUrl = ServerSettings::publicBaseUrl($settings) . '/gallery.php?token=' . $rawGalleryToken;
+                    $reissuedExpiresAt = (string) ($res['expires_at'] ?? '');
+                    $message = 'Đã thu hồi liên kết cũ, cấp lại QR mới (giữ nguyên hạn gốc 7 ngày) và ghi nhật ký audit.';
+                }
+                if ($action === 'mark_recovery_issue' && $selectedCollectionId !== '') {
+                    $client->rpc('mark_collection_recovery_issue', $token, [
+                        'site' => $site,
+                        'p_collection_id' => $selectedCollectionId,
+                        'p_issue' => (string) ($_POST['recovery_issue'] ?? 'local_copy_lost'),
+                    ]);
+                    $message = 'Đã cập nhật tình trạng khôi phục bộ ảnh.';
+                }
+                if ($action === 'verify_collection_storage' && $selectedCollectionId !== '') {
+                    $detail = $client->rpc('get_customer_collection_detail', $token, [
+                        'site' => $site,
+                        'p_collection_id' => $selectedCollectionId,
+                    ]);
+                    if (!empty($detail['found'])) {
+                        $storage = SupabaseStorageClient::fromEnvironment($settings);
+                        $service = SupabaseServiceClient::fromEnvironment($settings);
+                        $missingFound = 0;
+                        foreach ((array) ($detail['files'] ?? []) as $fileRow) {
+                            if (($fileRow['state'] ?? '') === 'stored') {
+                                if ($storage->verifyObject((string) $fileRow['object_path']) === null) {
+                                    $service->rpc('kiosk_mark_media_missing', [
+                                        'p_collection_id' => $selectedCollectionId,
+                                        'p_slot' => (string) $fileRow['slot'],
+                                    ]);
+                                    $missingFound++;
+                                }
+                            }
+                        }
+                        $message = $missingFound > 0
+                            ? "Phát hiện {$missingFound} tệp đã bị mất khỏi Storage và đã đánh dấu thiếu để xử lý."
+                            : 'Đã kiểm tra trực tiếp Supabase Storage: toàn bộ tệp đã lưu đều còn nguyên vẹn.';
+                    }
+                }
+
                 if ($admin && $role === 'owner') {
-                    $accounts = $client->branchAccounts($token, $site);
+                    try {
+                        $accounts = $client->rpc('branch_accounts_with_support', $token, ['site' => $site]);
+                    } catch (Throwable $ignored) {
+                        $accounts = $client->branchAccounts($token, $site);
+                    }
                 }
 
                 // Phase 2 operational sections (kept compatible with FixtureClient).
@@ -246,6 +318,38 @@ final class AccessController
                         $anomalies = [];
                     }
                 }
+
+                // Phase 4 customer photo support lookup.
+                if ($canPhotoSupport && $page === 'photos') {
+                    try {
+                        $q = trim((string) ($_GET['q'] ?? ''));
+                        $boothFilter = trim((string) ($_GET['booth'] ?? ''));
+                        $dateFromRaw = trim((string) ($_GET['date_from'] ?? ''));
+                        $dateToRaw = trim((string) ($_GET['date_to'] ?? ''));
+                        $tz = new DateTimeZone('Asia/Ho_Chi_Minh');
+                        $dateFrom = $dateFromRaw !== '' ? (new DateTimeImmutable($dateFromRaw, $tz))->format(DateTimeInterface::ATOM) : null;
+                        $dateTo = $dateToRaw !== '' ? (new DateTimeImmutable($dateToRaw, $tz))->format(DateTimeInterface::ATOM) : null;
+
+                        $collectionsSearch = $client->rpc('search_customer_collections', $token, [
+                            'site' => $site,
+                            'p_query' => $q !== '' ? $q : null,
+                            'p_booth_id' => $boothFilter !== '' ? $boothFilter : null,
+                            'p_date_from' => $dateFrom,
+                            'p_date_to' => $dateTo,
+                            'p_limit' => 30,
+                            'p_offset' => 0,
+                        ]);
+                        if ($selectedCollectionId !== '') {
+                            $collectionDetail = $client->rpc('get_customer_collection_detail', $token, [
+                                'site' => $site,
+                                'p_collection_id' => $selectedCollectionId,
+                            ]);
+                        }
+                    } catch (Throwable $ignored) {
+                        $collectionsSearch = ['items' => [], 'total' => 0];
+                    }
+                }
+
                 try {
                     $filters = $client->select('camera_filters', [
                         'select' => 'code,badge_code,name,description,is_active',

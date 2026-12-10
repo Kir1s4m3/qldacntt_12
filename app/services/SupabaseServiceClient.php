@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /**
  * Server-only privileged Supabase transport restricted strictly to allowlisted
- * Phase 3 Kiosk and VNPay RPCs. Never send sb_secret_* in Authorization Bearer.
+ * Phase 3 & Phase 4 Kiosk/VNPay/Storage/Gallery RPCs. Never send sb_secret_* in Authorization Bearer.
  */
 class SupabaseServiceClient
 {
@@ -17,6 +17,17 @@ class SupabaseServiceClient
         'process_vnpay_ipn',
         'record_payment_anomaly',
         'get_payment_return_view',
+        // Phase 4 RPCs
+        'kiosk_get_active_session',
+        'kiosk_get_session_progress',
+        'kiosk_prepare_upload_slot',
+        'kiosk_confirm_media_upload',
+        'kiosk_finalize_session',
+        'kiosk_handoff_recovery',
+        'kiosk_mark_media_missing',
+        'gallery_resolve_token',
+        'cleanup_list_expired_collections',
+        'cleanup_mark_collection_cleaned',
     ];
 
     private string $origin;

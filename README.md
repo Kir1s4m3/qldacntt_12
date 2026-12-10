@@ -1,12 +1,13 @@
 # Photo Rain — Hệ thống quản lý cửa hàng Photobooth
 
-Ứng dụng viết bằng **PHP thuần (MVC) + HTML/CSS/JavaScript ES Modules**, kết nối **Supabase PostgreSQL / Auth** và **VNPay Sandbox** (Phase 3).
+Ứng dụng viết bằng **PHP thuần (MVC) + HTML/CSS/JavaScript ES Modules**, kết nối **Supabase PostgreSQL / Auth / Private Storage** và **VNPay Sandbox** (Phase 4).
 
 ## Trạng thái các giai đoạn
 
-- **Phase 1:** Kiến trúc MVC, bảo vệ `.htaccess`, UI mẫu (`PHOTORAIN_MODE=demo`).
+- **Phase 1:** Kiến trúc MVC, bảo vệ `.htaccess`, UI mẫu (`PHOTORAIN_MODE=demo`, chỉ cho phép truy cập localhost trực tiếp).
 - **Phase 2:** Supabase Auth, PHP Session, CSRF, RBAC 5 vai trò theo cơ sở, RLS và khóa tài khoản.
-- **Phase 3 (hiện tại):** Danh mục dịch vụ & giá từ backend, snapshot đơn hàng, định danh Kiosk bằng token `HttpOnly`, thanh toán VNPay Sandbox (URL ký HMAC-SHA512, IPN xác nhận máy chủ, Return URL chỉ đọc), cấp lượt chụp nguyên tử và tích hợp giao diện Kiosk + Admin/Staff chế độ `auth`.
+- **Phase 3:** Danh mục dịch vụ & giá từ backend, snapshot đơn hàng, định danh Kiosk bằng token `HttpOnly`, thanh toán VNPay Sandbox (HMAC-SHA512, IPN, Return URL chỉ đọc) và cấp lượt chụp nguyên tử.
+- **Phase 4 (hiện tại):** Chụp ảnh webcam thật trên Kiosk (`auth`), lưu tạm IndexedDB và đồng bộ phục hồi từng vị trí (`5/5` hoặc `1/1`) lên bucket private `customer-photos`, tạo link Gallery token hash + Signed URL ngắn hạn (hạn 7 ngày), màn hình Tra cứu ảnh khách & cấp lại QR có `audit_logs` trong Admin/Staff và script CLI dọn ảnh hết hạn.
 
 Xem chi tiết tại [docs/PLAN.md](docs/PLAN.md) và [docs/PROGRESS.md](docs/PROGRESS.md).
 
@@ -30,6 +31,33 @@ Xem chi tiết tại [docs/PLAN.md](docs/PLAN.md) và [docs/PROGRESS.md](docs/PR
    - Đăng nhập `admin.php` bằng tài khoản Owner (hoặc Manager).
    - Vào mục **Phòng & máy chụp** → nhấn **Cấp mã Kiosk** cho máy cần dùng (ví dụ `Máy chụp K02`).
    - Sao chép mã 64 ký tự hiển thị một lần, mở `public/index.php`, dán mã để kích hoạt. Hệ thống lưu token trong cookie `HttpOnly` (`photorain_kiosk`) và chỉ lưu bản băm SHA-256 trên DB.
+
+---
+
+## Cài đặt & Áp dụng Phase 4 trên Supabase đang hoạt động
+
+> **Quan trọng:** Không chạy lại `database/schema.sql` hay `001_phase3_services_payments.sql` trên cơ sở dữ liệu đã hoạt động.
+
+1. **Chạy Migration Phase 4 trên Supabase:**
+   - Mở Supabase Dashboard → **SQL Editor → New query**.
+   - Dán và chạy toàn bộ tệp `database/migrations/002_phase4_photo_storage.sql`.
+   - Migration giữ nguyên tài khoản Auth, đơn hàng và dữ liệu hiện có; bổ sung trạng thái `syncing`, `photo_support`, `audit_logs` mở rộng và các RPC Storage/Gallery/Tra cứu ảnh/Cleanup.
+
+2. **Kiểm tra Bucket `customer-photos` trên Supabase Storage:**
+   - Mở Supabase Dashboard → **Storage**, đảm bảo bucket `customer-photos` đang ở chế độ **Private**. Mọi ảnh đều đi qua Signed URL ngắn hạn do backend tạo từ `SUPABASE_SECRET_KEY`.
+
+3. **Kiểm tra `APP_URL` và an toàn Tunnel (Ngrok / Cloudflare):**
+   - Khai báo `APP_URL=https://<domain-tunnel-cua-ban>` trong `.env` (không hardcode domain vào mã nguồn) để QR Gallery trỏ đúng tới điện thoại.
+   - Chế độ `PHOTORAIN_MODE=demo` tự động bị chặn khi request đi qua reverse proxy hoặc Ngrok (`ServerSettings::isDirectLocalRequest()`).
+
+4. **Dọn ảnh hết hạn (> 7 ngày) bằng CLI an toàn:**
+   ```powershell
+   # Xem danh sách hết hạn (mặc định --dry-run, không xóa dữ liệu)
+   & C:\xampp\php\php.exe scripts/cleanup-expired-photos.php --dry-run
+
+   # Thực thi xóa object hết hạn trong Storage và đánh dấu DB
+   & C:\xampp\php\php.exe scripts/cleanup-expired-photos.php --execute
+   ```
 
 ---
 
@@ -74,11 +102,30 @@ Xem chi tiết tại [docs/PLAN.md](docs/PLAN.md) và [docs/PROGRESS.md](docs/PR
 - Quản lý: [http://localhost/photobooth/public/admin.php](http://localhost/photobooth/public/admin.php)
 - Nhân viên: [http://localhost/photobooth/public/staff.php](http://localhost/photobooth/public/staff.php)
 
-`.htaccess` ở thư mục gốc chặn truy cập trực tiếp vào `.env*`, `app/`, `config/`, `database/`, `docs/`, `tests/` (trả `403`) và chỉ mở các trang `public/*.php`, `public/api/kiosk/*.php`, `public/api/payment/vnpay-ipn.php` và `public/assets/*`.
+`.htaccess` ở thư mục gốc chặn truy cập trực tiếp vào `.env*`, `app/`, `config/`, `database/`, `docs/`, `scripts/`, `tests/` (trả `403`) và chỉ mở các trang `public/*.php`, `public/api/kiosk/*.php`, `public/api/gallery/*.php`, `public/api/payment/vnpay-ipn.php` và `public/assets/*`.
 
 ---
 
 ## Kiểm thử tự động (Cục bộ — Không kết nối dịch vụ thật)
+
+### Kiểm thử Phase 4
+```powershell
+# 1. Unit test PhotoValidator, SupabaseStorageClient, Ngrok demo guard, APP_URL, CLI cleanup
+& C:\xampp\php\php.exe tests/phase4-storage-unit.php
+
+# 2. Kiểm thử HTTP mô phỏng Storage upload/verify, 5/5 & 1/1, Gallery Signed URL
+$env:PHP_BIN = 'C:\xampp\php\php.exe'
+node tests/phase4-http.cjs
+
+# 3. Kiểm thử Database migration 002 (PGlite 0.6.3)
+$env:PGLITE_MODULE = "$env:TEMP\photorain-pglite\node_modules\@electric-sql\pglite"
+node tests/phase4-db.cjs
+
+# 4. Kiểm thử E2E Playwright (fake webcam, IndexedDB reload, offline sync, Gallery 390px)
+$env:PHP_BIN = 'C:\xampp\php\php.exe'
+$env:PLAYWRIGHT_MODULE = 'đường-dẫn-tới-node_modules\playwright'
+node tests/phase4-browser.cjs
+```
 
 ### Kiểm thử Phase 3
 ```powershell

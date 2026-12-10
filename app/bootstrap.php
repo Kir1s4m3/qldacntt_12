@@ -8,17 +8,21 @@ spl_autoload_register(static function (string $class): void {
     $classes = [
         'AdminController' => 'controllers/AdminController.php',
         'GalleryController' => 'controllers/GalleryController.php',
+        'GalleryApiController' => 'controllers/GalleryApiController.php',
         'KioskController' => 'controllers/KioskController.php',
         'StaffController' => 'controllers/StaffController.php',
         'AccessController' => 'controllers/AccessController.php',
         'KioskApiController' => 'controllers/KioskApiController.php',
         'PaymentController' => 'controllers/PaymentController.php',
+        'PhotoSyncController' => 'controllers/PhotoSyncController.php',
         'DemoRepository' => 'models/DemoRepository.php',
         'SupabaseClient' => 'services/SupabaseClient.php',
         'SupabaseServiceClient' => 'services/SupabaseServiceClient.php',
+        'SupabaseStorageClient' => 'services/SupabaseStorageClient.php',
         'ServerSettings' => 'services/ServerSettings.php',
         'VnpayService' => 'services/VnpayService.php',
         'KioskAuth' => 'services/KioskAuth.php',
+        'PhotoValidator' => 'services/PhotoValidator.php',
     ];
     if (isset($classes[$class])) {
         require __DIR__ . '/' . $classes[$class];

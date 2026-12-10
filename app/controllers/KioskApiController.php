@@ -355,7 +355,7 @@ final class KioskApiController
         $body = self::readBody();
         $sessionCode = trim((string) ($body['session_code'] ?? ''));
         $action = trim((string) ($body['action'] ?? ''));
-        if ($sessionCode === '' || !in_array($action, ['start', 'complete'], true)) {
+        if ($sessionCode === '' || !in_array($action, ['start', 'syncing', 'complete'], true)) {
             self::sendJson(422, ['ok' => false, 'error' => 'invalid_payload']);
             return;
         }

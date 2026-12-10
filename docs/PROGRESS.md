@@ -14,7 +14,9 @@ Cập nhật ngày **11/12/2026** (nhánh `phase3`).
 | **Phase 3 – Dịch vụ `SupabaseServiceClient`, `VnpayService`, `KioskAuth`, `ServerSettings`** | Đã triển khai & Đã kiểm thử trên dịch vụ thật | `SupabaseServiceClient` dùng `SUPABASE_SECRET_KEY` (`apikey` header, không gửi `Authorization: Bearer`) và chỉ cho phép 9 RPC của Phase 3. `VnpayService` ký/xác minh HMAC-SHA512 chuẩn 2.1.0, múi giờ `Asia/Ho_Chi_Minh`. |
 | **Phase 3 – API Kiosk & VNPay (`pair`, `catalog`, `orders`, `retry-payment`, `order-status`, `session-state`, `vnpay-ipn`, `payment-return`)** | Đã triển khai & Đã kiểm thử trên VNPay Sandbox thật | Đã kiểm thử cục bộ (HTTP mock + PGlite) và đã nghiệm thu thực tế trên Supabase Cloud + VNPay Sandbox thật: tạo đơn, xác nhận IPN, cấp `photo_session` và Kiosk nhận kết quả thành công. |
 | **Phase 3 – Tích hợp giao diện Kiosk & Admin/Staff Auth** | Đã triển khai & Đã kiểm thử Playwright | `kiosk.js` ở chế độ `auth` dùng catalog backend, ghép đôi Kiosk, tạo đơn thật, QR VNPay Sandbox, polling có giới hạn; khi xác nhận thanh toán thành công thay khu vực QR bằng màn hình thông báo thanh toán thành công (hiển thị số tiền, nút *Bắt đầu chụp ảnh* và tự động chuyển sau 5 giây không hiện bộ đếm). `access.php` hiển thị đơn hàng, giao dịch, bất thường, quản lý máy & bảng giá thật. |
-| **Phase 4 – Photobooth Upload Storage, IndexedDB, Gallery Signed URL & cấp lại QR** | Chưa triển khai | Chỉ đảm bảo Phase 3 kích hoạt trigger tạo sẵn `photo_collections` và 5 (hoặc 1) vị trí `media_files` khi cấp lượt. |
+| **Phase 4 – Migration DB (`002_phase4_photo_storage.sql`) & Phân quyền hỗ trợ ảnh** | Đã triển khai & Đã kiểm thử PGlite (chờ chạy trên Supabase thật) | Bổ sung trạng thái `syncing` cho `photo_sessions`, `branch_memberships.photo_support`, mở rộng `photo_collections`/`audit_logs`, 10 RPC `service_role` và 6 RPC `authenticated` cho tra cứu/cấp lại QR; cập nhật `allocate_collection()` theo `deliver_shots`. |
+| **Phase 4 – Chụp ảnh thật, IndexedDB, Storage (`customer-photos`) & Đồng bộ UC02** | Đã triển khai & Đã kiểm thử cục bộ (chờ nghiệm thu Storage thật) | `PhotoValidator`, `SupabaseStorageClient` (`apikey: sb_secret_*`), `PhotoSyncController`, `kiosk-idb.js` và `kiosk.js` (`auth` dùng webcam thật, mất camera xử lý rõ, lưu Blob IndexedDB, upload từng vị trí `5/5` hoặc `1/1`, phục hồi sau reload/mất mạng, `handoff-recovery`, chặn `PHOTORAIN_MODE=demo` qua Ngrok). |
+| **Phase 4 – QR, Gallery điện thoại, Tra cứu ảnh, Cấp lại QR (UC03) & Dọn ảnh hết hạn** | Đã triển khai & Đã kiểm thử cục bộ (chờ nghiệm thu Storage & Ngrok thật) | `GalleryController`, `GalleryApiController`, `gallery.php`, `gallery.js` (token hash, Signed URL ngắn hạn, giao diện 390px, báo lỗi thực không dùng ảnh mẫu); `AccessController`/`access.php` thêm tab Tra cứu ảnh khách + đối soát thanh toán + cấp lại QR giữ hạn 7 ngày + ghi `audit_logs`; `scripts/cleanup-expired-photos.php` hỗ trợ `--dry-run`/`--execute`. |
 | **Phase 5–7 – Vận hành vật tư, Nhân sự/Ca/Lương, Chốt ca/Tài chính** | Chưa triển khai đầy đủ | Trong chế độ `auth`, chỉ đọc dữ liệu cơ bản từ Phase 2 (`staff_shifts`, `media_assets`, `booth_incidents`) và gắn nhãn rõ chưa kết nối backend đầy đủ. |
 
 ---
@@ -25,42 +27,54 @@ Cập nhật ngày **11/12/2026** (nhánh `phase3`).
 |---|---|---|---|
 | `database/schema.sql`, `rls.sql`, `seed.sql` | 21 bảng nền tảng, bucket private `customer-photos`, RLS & seed mẫu | Đạt (`tests/foundation-db.cjs`) | Đã chạy bởi chủ dự án (Phase 2) |
 | `database/migrations/001_phase3_services_payments.sql` | Bảng & cột Phase 3, seed `classic/mono/film`, `STRIP_4/GRID_4` (70k/100k/+20k), ẩn `DEMO_*`, RBAC/RLS & 9 RPC Kiosk/VNPay | Đạt (`tests/phase3-db.cjs`) | Đã áp dụng và kiểm thử thanh toán thực tế bởi chủ dự án |
+| `database/migrations/002_phase4_photo_storage.sql` | Trạng thái `syncing`, `deliver_shots` cho `allocate_collection()`, `photo_support`, `audit_logs` mở rộng, 10 RPC Storage/Gallery/Cleanup & 6 RPC hỗ trợ ảnh RBAC | Đạt (`tests/phase4-db.cjs`) | **Chưa** — chờ chủ dự án chạy trên Supabase SQL Editor |
 
 ---
 
-## 3. Kết quả kiểm thử sau lần chỉnh sửa cuối (Phase 3)
+## 3. Kết quả kiểm thử sau lần chỉnh sửa cuối (Phase 4)
 
 | Bộ kiểm thử | Phạm vi & Môi trường | Kết quả quan sát |
 |---|---|---|
-| Cú pháp PHP (`php -l`) | 45 tệp `.php` trong `app/`, `config/`, `core/`, `public/`, `tests/` | **PASS** (0 lỗi) |
-| `tests/phase3-vnpay-unit.php` | Unit test: `SupabaseServiceClient` allowlist/key check, `VnpayService` HMAC-SHA512 & `Asia/Ho_Chi_Minh`, `KioskAuth`, `ServerSettings` proxy HTTPS | **PASS** |
-| `tests/phase3-db.cjs` | PGlite 0.6.3 (PostgreSQL in-memory, fixture `auth`/`storage`/`service_role`): migration 001, catalog, giá server, snapshot, kiosk invalid/maintenance/busy, IPN sai tiền/không thấy/thất bại/trùng/lỗi sau paid/2 attempt song song/hết hạn, slot `5` & `1`, cô lập chéo máy, RBAC chặn `staff`/`anon` | **PASS** |
-| `tests/phase3-http.cjs` | HTTP mock (`php -S` + `FixtureServiceClient` + `VnpayService` thật): ghép đôi `HttpOnly`, bỏ qua giá giả mạo từ client, Return URL chỉ đọc trước/sau IPN, IPN sai chữ ký/TMN/tiền/trùng/retry, khóa chụp trước thanh toán, cô lập chéo máy | **PASS** |
-| `tests/foundation-client.php` | Hồi quy Phase 2: kiểm tra validation của `SupabaseClient` | **PASS** |
-| `tests/foundation-db.cjs` | Hồi quy Phase 2 trên PGlite 0.6.3 | **PASS** |
-| `tests/auth-session.cjs` | Hồi quy Phase 2 HTTP mock: đăng nhập, CSRF, xoay session, refresh, chặn sai vai trò/cơ sở, đăng xuất | **PASS** |
-| `tests/phase3-kiosk-ux.cjs` | Playwright trên Microsoft Edge/Chromium (`phase3-router.php` + `kiosk.js` chế độ `auth`): không mở tab mới, thay QR bằng màn hình thành công khi IPN xác nhận, hiện số tiền, không hiện bộ đếm, nút *Bắt đầu chụp ảnh* & tự chuyển sau 5 giây, dừng polling/timer | **PASS** (`UX=0`) |
-| `tests/ui-smoke.cjs` & `tests/staff-smoke.cjs` | Playwright trên Microsoft Edge/Chromium (`PHOTORAIN_MODE=demo`, `php -S 127.0.0.1:8089 -t public`, `PLAYWRIGHT_MODULE` trỏ tới cache `_npx`): luồng Kiosk, Gallery mẫu, Admin/Staff, responsive 390px, 0 lỗi JS/HTTP | **PASS** (`UI=0`, `STAFF=0`) |
-| Supabase thật & VNPay Sandbox thật | Nghiệm thu thực tế bởi chủ dự án (migration 001, ghép đôi Kiosk, tạo đơn, thanh toán VNPay Sandbox, IPN & Kiosk nhận kết quả) | **Đạt** (bản cải thiện UX 5s sau thanh toán đã kiểm thử qua Playwright mock, sẵn sàng nghiệm thu lại trên Kiosk thật) |
+| Cú pháp PHP (`php -l`) | **58** tệp `.php` trong `app/`, `config/`, `core/`, `public/`, `scripts/`, `tests/` | **PASS** (0 lỗi) |
+| `tests/phase4-storage-unit.php` | Unit test PHP (`php`): `PhotoValidator`, `SupabaseStorageClient` (khóa `sb_secret_*`, chặn path traversal), allowlist RPC, `ServerSettings::isDirectLocalRequest()` chặn demo qua Ngrok/proxy, `APP_URL`, `scripts/cleanup-expired-photos.php` (`--dry-run` & `--execute` với mock) | **PASS** |
+| `tests/phase4-db.cjs` | PGlite 0.6.3 (PostgreSQL in-memory, fixture `auth`/`storage`/`service_role`): migration `002`, gói `5/5` & `1/1`, trạng thái `syncing`/thiếu ảnh ghép, phát hiện mất object Storage, các trạng thái Gallery (`valid`/`revoked`/`expired`/`incomplete`), cấp lại QR giữ hạn gốc + `audit_logs`, RBAC (`owner`/`manager`/`staff` bật `photo_support` vs `staff` chưa bật/`media`/`technician` & ngoài cơ sở) và RPC cleanup | **PASS** |
+| `tests/phase4-http.cjs` | HTTP mock (`php -S` + `phase4-router.php` mock Storage & Supabase): upload/xác minh object, chặn chụp trước thanh toán & dùng lại lượt hoàn thành, cô lập chéo Kiosk, kiểm tra `5/5` & `1/1`, phát hiện object mất khỏi Storage, Gallery token sai/thu hồi/hết hạn/chưa đủ bộ/Signed URL tải ảnh | **PASS** |
+| `tests/phase4-browser.cjs` | Playwright trên Microsoft Edge headless (fake webcam, `phase4-router.php`): từ chối chụp khi chưa ghép/thanh toán, lưu IndexedDB + tải lại trang giữa lúc chụp khôi phục đúng ảnh, mất mạng lúc upload + tải lại trang tiếp tục đồng bộ đủ `5/5` và hiện QR, mở Gallery trên viewport 390px và kiểm tra trạng thái token lỗi không hiện ảnh mẫu (0 lỗi JS & HTTP >= 400) | **PASS** |
+| Hồi quy Phase 2 & Phase 3 (`foundation-client.php`, `phase3-vnpay-unit.php`, `foundation-db.cjs`, `phase3-db.cjs`, `auth-session.cjs`, `phase3-http.cjs`, `phase3-kiosk-ux.cjs`) | Unit test PHP, PGlite 0.6.3, HTTP mock & Playwright UX 5 giây sau thanh toán | **PASS** |
+| Hồi quy giao diện mẫu (`tests/ui-smoke.cjs`, `tests/staff-smoke.cjs`) | Playwright trên Microsoft Edge headless (`PHOTORAIN_MODE=demo`, `php -S 127.0.0.1:8091 -t public`, tách khỏi cổng `8088` đang chạy chế độ `auth`): Kiosk demo, Admin, Staff, responsive 390px, 0 lỗi JS/HTTP | **PASS** |
+| Supabase Storage thật & Ngrok trên điện thoại | Chưa kiểm thử dịch vụ thật cho Phase 4 (chờ áp dụng `002_phase4_photo_storage.sql`, tạo/kiểm tra bucket private `customer-photos` và chạy thử luồng Kiosk → Storage → QR trên điện thoại) | **Chờ nghiệm thu thật** (Phase 3 VNPay Sandbox thật đã đạt trước đó) |
 
 ---
 
 ## 4. Thay đổi nghiệp vụ & CSDL cần cập nhật vào PTTKHT và QLDA cuối kỳ
 
-Không sửa trực tiếp hai tệp DOCX trong Phase 3; ghi nhận các điểm cập nhật để đồng bộ vào tài liệu cuối kỳ:
+Không sửa trực tiếp hai tệp DOCX trong Phase 4; bổ sung các điểm cần cập nhật vào tài liệu cuối kỳ:
 
 1. **Định danh Kiosk (`kiosk_tokens` + cookie `HttpOnly`):** Thay cho việc chọn phòng trực tiếp trên giao diện khách, mỗi máy chụp được Owner/Manager cấp mã kích hoạt một lần lưu dạng SHA-256 hash trong `kiosk_tokens` và gắn cookie `HttpOnly` trên trình duyệt Kiosk; máy bảo trì/tạm khóa hoặc đang có lượt `granted`/`capturing` bị từ chối tạo đơn.
 2. **Chuẩn hóa danh mục & giá hiệu lực (`camera_filters`, `packages`, `package_prices`):** Tách `camera_filters` (`classic`, `mono`, `film`) và `package_prices` khỏi `packages`; giữ bản ghi cũ `DEMO_STANDARD`/`DEMO_FINAL` ở trạng thái `is_active = false`; bổ sung `STRIP_4` (70.000 đ) và `GRID_4` (100.000 đ), gồm 2 bản in, tối đa 8 bản, thêm 20.000 đ/bản; lưu toàn bộ snapshot lựa chọn và giá vào `service_orders`.
 3. **Bất thường thanh toán & đối soát (`payment_anomalies` + `service_orders.reconciliation_required`):** Ghi nhận tường minh các tình huống sai chữ ký, sai TMN, sai số tiền, IPN lỗi đến sau thành công, thanh toán muộn sau khi QR hết hạn và nhiều lần thử cùng thanh toán thành công trên một đơn mà không tự động hoàn tiền hoặc cấp trùng lượt chụp.
-4. **Hạ tầng VNPay IPN cho môi trường XAMPP cục bộ:** Đề xuất dùng Cloudflare Tunnel trỏ riêng vào máy chủ PHP `public/` thay vì mở toàn bộ cổng 80 XAMPP/`htdocs`/`phpMyAdmin`.
+4. **Hạ tầng tunnel cho môi trường XAMPP cục bộ:** Đề xuất dùng Cloudflare Tunnel hoặc Ngrok trỏ riêng vào máy chủ PHP `public/` thay vì mở toàn bộ cổng 80 XAMPP/`htdocs`/`phpMyAdmin`; tự động chặn `PHOTORAIN_MODE=demo` khi phát hiện reverse proxy/Ngrok.
+5. **Lưu trữ ảnh private, phục hồi UC02 và cấp lại QR UC03 (`002_phase4_photo_storage.sql`):**
+   - Bổ sung trạng thái `photo_sessions.status = 'syncing'` và luồng `handoff-recovery` để giải phóng máy khi còn ảnh chờ đồng bộ mà không làm mất quyền phục hồi trên chính kiosk đã chụp.
+   - `allocate_collection()` đọc `deliver_shots` trên `service_orders` để tạo đúng `5` vị trí (`shot_1..4`, `final`) hoặc `1` vị trí (`final`).
+   - Bổ sung `branch_memberships.photo_support` để kiểm soát quyền xem/cấp lại QR cho `staff` theo từng cơ sở (`owner`/`manager` mặc định có quyền; `media`/`technician` bị chặn).
+   - Bổ sung cột truy vết trên `audit_logs` khi cấp lại QR (`actor_user_id`, `branch_id`, `verification_method`, `reason`), giữ nguyên hạn 7 ngày từ lần đủ bộ đầu tiên và không ghi token/Signed URL vào nhật ký.
+   - Bổ sung kịch bản CLI `scripts/cleanup-expired-photos.php` (`--dry-run` / `--execute`) dọn object hết hạn trong Storage an toàn.
 
 ---
 
-## 5. Việc đã hoàn tất trên dịch vụ thật & bước tiếp theo
+## 5. Việc cần thực hiện để nghiệm thu Phase 4 trên dịch vụ thật
 
-- Chủ dự án đã hoàn tất áp dụng `001_phase3_services_payments.sql` trên Supabase thật, cấu hình `.env`, ghép đôi Kiosk và kiểm thử thành công thanh toán **VNPay Sandbox thực tế** (Kiosk nhận kết quả thanh toán và cấp lượt chụp).
-- Còn mở để kiểm thử thêm khi cần: kiểm tra lại trực quan UX chờ 5 giây / nút *Bắt đầu chụp ảnh* trên phiên VNPay Sandbox thật và hoàn tất biên bản kiểm thử khóa tài khoản giữa 2 trình duyệt từ Phase 2.
-- Giai đoạn tiếp theo theo lộ trình: **Phase 4 – Photobooth và Storage** (chỉ triển khai khi có yêu cầu).
+1. **Áp dụng migration Phase 4:** Mở Supabase Dashboard → **SQL Editor**, chạy `database/migrations/002_phase4_photo_storage.sql` (không chạy lại `schema.sql` hay `001_phase3_services_payments.sql`).
+2. **Kiểm tra bucket private `customer-photos`:** Trong Supabase Dashboard → **Storage**, xác nhận bucket `customer-photos` đang tồn tại và ở trạng thái **Private** (tuyệt đối không bật Public).
+3. **Kiểm tra `.env` cục bộ:** Đảm bảo `PHOTORAIN_MODE=auth`, `SUPABASE_SECRET_KEY=sb_secret_...`, và `APP_URL=https://<domain-ngrok-hoac-tunnel-hien-tai>` khớp URL công khai đang trỏ vào `public/`.
+4. **Nghiệm thu thực tế trên Kiosk, Admin/Staff & điện thoại:**
+   - Thanh toán thành công VNPay Sandbox trên Kiosk (có webcam thật) → chụp 4 ảnh, ghép khung, kiểm tra thanh tiến độ upload `5/5`, quét QR từ điện thoại mở `gallery.php?token=...` qua Ngrok và tải ảnh thật từ Signed URL.
+   - Kiểm tra một trường hợp rút mạng giữa chừng, tải lại trang trên cùng kiosk để xác minh phục hồi từ IndexedDB.
+   - Vào `admin.php` / `staff.php` mục **Tra cứu ảnh**, xác minh trạng thái `5/5` hoặc `x/5`, kiểm tra Owner bật/tắt quyền hỗ trợ ảnh cho `staff`, cấp lại QR mới (xác nhận QR cũ báo đã thu hồi và `audit_logs` ghi nhận đầy đủ).
+   - Chạy thử dọn ảnh hết hạn ở chế độ chỉ đọc: `& C:\xampp\php\php.exe scripts/cleanup-expired-photos.php --dry-run`.
+5. **Tồn đọng từ Phase 2 (giữ nguyên nhắc nhở):** Hoàn tất biên bản kiểm thử khóa tài khoản giữa 2 trình duyệt trên project thật khi nghiệm thu chung.
+6. **Giai đoạn tiếp theo theo lộ trình:** **Phase 5 – Quản lý vận hành** (chỉ triển khai khi có yêu cầu).
 
 ---
 

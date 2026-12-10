@@ -30,6 +30,8 @@ if (empty($_SESSION['auth'])) {
 
 $role = $membership['role'] ?? '';
 $canOps = in_array($role, ['owner', 'manager', 'staff'], true);
+$canPhotoSupport = in_array($role, ['owner', 'manager'], true)
+    || ($role === 'staff' && !empty($membership['photo_support']));
 $canManageBooths = $admin && in_array($role, ['owner', 'manager'], true);
 $isOwner = $admin && $role === 'owner';
 $entryFile = $admin ? 'admin.php' : 'staff.php';
@@ -39,13 +41,18 @@ $navItems = [
 ];
 if ($canOps) {
     $navItems['orders'] = ['Đơn & thanh toán', 'chart'];
+}
+if ($canPhotoSupport) {
+    $navItems['photos'] = ['Tra cứu ảnh khách', 'download'];
+}
+if ($canOps) {
     $navItems['equipment'] = ['Phòng & máy chụp', 'camera'];
     $navItems['catalogue'] = ['Dịch vụ & bảng giá', 'frame'];
 }
 if ($isOwner) {
     $navItems['accounts'] = ['Tài khoản & phân quyền', 'shield'];
 }
-$navItems['operations'] = ['Vận hành (Phase 2/4–7)', 'box'];
+$navItems['operations'] = ['Vận hành (Phase 2/5–7)', 'box'];
 
 if (!isset($navItems[$page])) {
     $page = 'overview';
@@ -91,8 +98,34 @@ $statusLabels = [
     'failed' => ['danger', 'Thất bại'],
     'granted' => ['success', 'Đã cấp lượt'],
     'capturing' => ['warning', 'Đang chụp'],
+    'syncing' => ['warning', 'Đang đồng bộ'],
     'completed' => ['neutral', 'Hoàn tất'],
+    'stored' => ['success', 'Đã lưu Storage'],
+    'missing' => ['danger', 'Mất object'],
 ];
+
+$formatCollectionStatus = static function (array $col): array {
+    $stored = (int) ($col['stored_files'] ?? 0);
+    $req = (int) ($col['required_files'] ?? 0);
+    $missing = is_array($col['missing_slots'] ?? null) ? $col['missing_slots'] : [];
+    $issue = (string) ($col['recovery_issue'] ?? '');
+    $boothCode = (string) ($col['booth_code'] ?? '');
+    $clean = !empty($col['expired_cleaned_at']);
+    $expiresAt = (string) ($col['expires_at'] ?? '');
+
+    if ($clean || ($expiresAt !== '' && strtotime($expiresAt) <= time())) {
+        return ['neutral', "Đã hết hạn ({$stored}/{$req} ảnh)"];
+    }
+    if ($stored === $req && $req > 0 && $missing === []) {
+        return ['success', "Đã lưu đủ {$stored}/{$req} ảnh"];
+    }
+    $missingText = $missing ? 'thiếu ' . implode(', ', $missing) : 'chưa đủ ảnh';
+    if ($issue === 'local_copy_lost') {
+        return ['danger', "Đã lưu {$stored}/{$req} ảnh · {$missingText} · không còn bản tạm để phục hồi"];
+    }
+    $wait = $boothCode !== '' ? "chờ máy {$boothCode} đồng bộ" : 'chờ đồng bộ';
+    return ['warning', "Đã lưu {$stored}/{$req} ảnh · {$missingText} · {$wait}"];
+};
 ?>
 <aside class="sidebar" id="sidebar">
     <?php require __DIR__ . '/partials/brand.php'; ?>
@@ -143,7 +176,7 @@ $statusLabels = [
 
     <main class="admin-main">
         <div class="demo-banner">
-            <span><strong>Kết nối Supabase thực tế</strong> · Dữ liệu đơn hàng, máy chụp và phân quyền được kiểm soát bằng RBAC &amp; RLS. Các phân hệ Phase 4–7 được đánh dấu riêng.</span>
+            <span><strong>Kết nối Supabase thực tế</strong> · Dữ liệu đơn hàng, ảnh khách, máy chụp và phân quyền được kiểm soát bằng RBAC &amp; RLS. Các phân hệ Phase 5–7 được đánh dấu riêng.</span>
         </div>
 
         <?php if ($message): ?>
@@ -160,10 +193,24 @@ $statusLabels = [
             </div>
         <?php endif ?>
 
+        <?php if ($reissuedGalleryUrl !== ''): ?>
+            <div class="panel" style="padding:1.25rem;border:2px solid var(--success);background:#f3fbf7;">
+                <strong>Mã QR Gallery mới đã được cấp (giữ nguyên hạn <?= e($reissuedExpiresAt) ?>)</strong>
+                <p style="margin:0.5rem 0;color:var(--ink);">Cho khách quét mã QR dưới đây trên điện thoại. Liên kết cũ đã bị thu hồi và không lưu token gốc trong audit log.</p>
+                <div style="display:flex;gap:1.5rem;align-items:center;flex-wrap:wrap;margin-top:0.75rem;">
+                    <div id="reissued-qr-box" data-qr-url="<?= e($reissuedGalleryUrl) ?>" style="background:#fff;padding:12px;border-radius:10px;border:1px solid var(--line);width:170px;height:170px;display:grid;place-items:center;"></div>
+                    <div style="flex:1;min-width:220px;">
+                        <code style="display:block;padding:0.75rem;background:#fff;border-radius:8px;word-break:break-all;font-size:0.85rem;"><?= e($reissuedGalleryUrl) ?></code>
+                        <a class="button button-outline button-small" style="margin-top:0.75rem;" href="<?= e($reissuedGalleryUrl) ?>" target="_blank" rel="noopener">Mở kiểm tra liên kết mới</a>
+                    </div>
+                </div>
+            </div>
+        <?php endif ?>
+
         <?php if ($page === 'overview'): ?>
             <div class="page-heading">
                 <div>
-                    <span class="eyebrow">PHASE 3 · DỊCH VỤ &amp; THANH TOÁN</span>
+                    <span class="eyebrow">PHASE 3 &amp; 4 · THANH TOÁN, STORAGE &amp; GALLERY</span>
                     <h1>Tổng quan vận hành cơ sở</h1>
                     <p>Số liệu trực tiếp từ Supabase trong phạm vi quyền của bạn.</p>
                 </div>
@@ -197,10 +244,198 @@ $statusLabels = [
                 <ul style="margin:0;padding-left:1.2rem;line-height:1.8;">
                     <li><strong>Phase 2 (Auth, RBAC &amp; phân quyền cơ sở):</strong> Đã kết nối Supabase Auth &amp; RLS.</li>
                     <li><strong>Phase 3 (Danh mục, Kiosk, đơn hàng, VNPay Sandbox &amp; cấp lượt):</strong> Đã kết nối backend &amp; RPC nguyên tử.</li>
-                    <li><strong>Phase 4 (Upload ảnh lên Supabase Storage, IndexedDB &amp; cấp lại QR Gallery):</strong> Chưa kết nối backend (triển khai ở Phase 4).</li>
-                    <li><strong>Phase 5–7 (Kho vật tư, ca làm/chấm công/lương đầy đủ, chốt ca):</strong> Chưa kết nối đầy đủ backend; chỉ hiển thị dữ liệu đọc hiện có tại mục <em>Vận hành</em>.</li>
+                    <li><strong>Phase 4 (Chụp ảnh thật, IndexedDB, Storage private, Gallery QR &amp; tra cứu/cấp lại QR):</strong> Đã tích hợp backend &amp; bucket <code>customer-photos</code>.</li>
+                    <li><strong>Phase 5–7 (Kho vật tư, ca làm/chấm công/lương đầy đủ, chốt ca):</strong> Chưa kết nối đầy đủ backend; chỉ hiển thị dữ liệu đọc cơ bản tại mục <em>Vận hành</em>.</li>
                 </ul>
             </div>
+        <?php endif ?>
+
+        <?php if ($page === 'photos' && $canPhotoSupport): ?>
+            <div class="page-heading">
+                <div>
+                    <span class="eyebrow">UC02 &amp; UC03 · HỖ TRỢ ẢNH KHÁCH HÀNG</span>
+                    <h1>Tra cứu bộ ảnh khách &amp; Cấp lại QR</h1>
+                    <p>Tìm theo mã đơn, mã giao dịch, mã lượt chụp hoặc thời gian chụp tại cơ sở. Đối chiếu chứng từ trước khi cấp lại QR.</p>
+                </div>
+            </div>
+
+            <div class="panel" style="padding:1.25rem 1.5rem;">
+                <form method="get" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end;">
+                    <input type="hidden" name="branch" value="<?= e($site) ?>">
+                    <input type="hidden" name="page" value="photos">
+                    <label class="field">Mã đơn / giao dịch / lượt chụp
+                        <input name="q" value="<?= e((string) ($_GET['q'] ?? '')) ?>" placeholder="VD: PR..., SS-...">
+                    </label>
+                    <label class="field">Máy chụp
+                        <select name="booth">
+                            <option value="">Tất cả máy</option>
+                            <?php foreach ($kiosks as $k): ?>
+                                <option value="<?= e((string) $k['booth_id']) ?>" <?= ($_GET['booth'] ?? '') === $k['booth_id'] ? 'selected' : '' ?>>
+                                    <?= e((string) $k['display_name']) ?>
+                                </option>
+                            <?php endforeach ?>
+                        </select>
+                    </label>
+                    <label class="field">Chụp từ lúc
+                        <input type="datetime-local" name="date_from" value="<?= e((string) ($_GET['date_from'] ?? '')) ?>">
+                    </label>
+                    <label class="field">Đến lúc
+                        <input type="datetime-local" name="date_to" value="<?= e((string) ($_GET['date_to'] ?? '')) ?>">
+                    </label>
+                    <button class="button button-primary" type="submit">Tra cứu</button>
+                </form>
+            </div>
+
+            <div class="panel">
+                <div class="panel-heading"><h2>Kết quả tra cứu (<?= (int) ($collectionsSearch['total'] ?? 0) ?> bộ ảnh)</h2></div>
+                <div class="table-scroll">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Mã đơn / Lượt</th>
+                                <th>Máy chụp</th>
+                                <th>Thời điểm chụp</th>
+                                <th>Trạng thái đồng bộ</th>
+                                <th>Hạn 7 ngày</th>
+                                <th>Thao tác</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php $colItems = (array) ($collectionsSearch['items'] ?? []);
+                            if (!$colItems): ?>
+                                <tr><td colspan="6" class="muted">Không tìm thấy bộ ảnh phù hợp.</td></tr>
+                            <?php else: foreach ($colItems as $col):
+                                [$cBadge, $cText] = $formatCollectionStatus($col);
+                            ?>
+                                <tr>
+                                    <td>
+                                        <strong><?= e((string) $col['order_code']) ?></strong>
+                                        <small><?= e((string) $col['session_code']) ?></small>
+                                    </td>
+                                    <td><?= e((string) $col['booth_name']) ?></td>
+                                    <td><?= e((string) ($col['capture_started_at'] ?: $col['issued_at'])) ?></td>
+                                    <td><span class="badge <?= e($cBadge) ?>"><?= e($cText) ?></span></td>
+                                    <td><?= e((string) ($col['expires_at'] ?: 'Chưa chốt hạn')) ?></td>
+                                    <td>
+                                        <a class="button button-outline button-small"
+                                           href="<?= e($entryFile) ?>?branch=<?= e($site) ?>&amp;page=photos&amp;collection=<?= e((string) $col['collection_id']) ?>&amp;q=<?= e(rawurlencode((string) ($_GET['q'] ?? ''))) ?>">
+                                            Xem &amp; xử lý
+                                        </a>
+                                    </td>
+                                </tr>
+                            <?php endforeach; endif ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <?php if (!empty($collectionDetail['found'])):
+                [$dBadge, $dText] = $formatCollectionStatus($collectionDetail);
+            ?>
+                <div class="panel" style="padding:1.5rem;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+                        <div>
+                            <span class="eyebrow">CHI TIẾT BỘ ẢNH · <?= e((string) $collectionDetail['order_code']) ?></span>
+                            <h2 style="margin:0;">Lượt <?= e((string) $collectionDetail['session_code']) ?> · <?= e((string) $collectionDetail['booth_name']) ?></h2>
+                        </div>
+                        <span class="badge <?= e($dBadge) ?>"><?= e($dText) ?></span>
+                    </div>
+
+                    <div class="dashboard-grid" style="margin-top:1.25rem;">
+                        <div>
+                            <h3>1. Đối chiếu giao dịch &amp; chứng từ khách</h3>
+                            <p class="muted">Kiểm tra mã giao dịch, số tiền và thời điểm trên điện thoại khách trước khi cấp lại QR.</p>
+                            <div class="table-scroll">
+                                <table>
+                                    <thead><tr><th>Mã tham chiếu</th><th>Mã VNPay</th><th>Số tiền</th><th>Trạng thái</th><th>Thời điểm</th></tr></thead>
+                                    <tbody>
+                                        <?php foreach ((array) ($collectionDetail['payment_attempts'] ?? []) as $pa): ?>
+                                            <tr>
+                                                <td><code><?= e((string) $pa['merchant_reference']) ?></code></td>
+                                                <td><?= e((string) ($pa['provider_reference'] ?? '-')) ?></td>
+                                                <td><?= number_format((int) $pa['amount_vnd'], 0, ',', '.') ?> ₫</td>
+                                                <td><?= e((string) $pa['status']) ?></td>
+                                                <td><?= e((string) ($pa['paid_at'] ?? '-')) ?></td>
+                                            </tr>
+                                        <?php endforeach ?>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <h3 style="margin-top:1.25rem;">2. Trạng thái từng vị trí tệp (Storage)</h3>
+                            <div class="table-scroll">
+                                <table>
+                                    <thead><tr><th>Vị trí</th><th>Trạng thái</th><th>Định dạng / Dung lượng</th><th>Xác minh</th></tr></thead>
+                                    <tbody>
+                                        <?php foreach ((array) ($collectionDetail['files'] ?? []) as $mf):
+                                            [$fBadge, $fText] = $statusLabels[$mf['state'] ?? 'pending'] ?? ['neutral', $mf['state']];
+                                        ?>
+                                            <tr>
+                                                <td><code><?= e((string) $mf['slot']) ?></code></td>
+                                                <td><span class="badge <?= e($fBadge) ?>"><?= e($fText) ?></span></td>
+                                                <td><?= e((string) ($mf['mime_type'] ?? '-')) ?> · <?= $mf['byte_size'] ? number_format((int) $mf['byte_size']) . ' B' : '-' ?></td>
+                                                <td><?= e((string) ($mf['verified_at'] ?? '-')) ?></td>
+                                            </tr>
+                                        <?php endforeach ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:0.75rem;">
+                                <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+                                <input type="hidden" name="branch" value="<?= e($site) ?>">
+                                <input type="hidden" name="page" value="photos">
+                                <input type="hidden" name="collection_id" value="<?= e((string) $collectionDetail['collection_id']) ?>">
+                                <button class="button button-outline button-small" name="action" value="verify_collection_storage">Kiểm tra object trên Storage</button>
+                                <input type="hidden" name="recovery_issue" value="local_copy_lost">
+                                <button class="button button-outline button-small" name="action" value="mark_recovery_issue">Đánh dấu mất bản tạm</button>
+                            </form>
+                        </div>
+
+                        <div>
+                            <h3>3. Cấp lại QR / Liên kết Gallery</h3>
+                            <p class="muted">Thu hồi liên kết cũ, tạo token mới (giữ nguyên hạn 7 ngày gốc) và ghi nhật ký audit trong cùng transaction.</p>
+                            <form method="post" style="display:grid;gap:0.75rem;margin-top:0.75rem;">
+                                <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+                                <input type="hidden" name="branch" value="<?= e($site) ?>">
+                                <input type="hidden" name="page" value="photos">
+                                <input type="hidden" name="collection_id" value="<?= e((string) $collectionDetail['collection_id']) ?>">
+                                <label class="field">Lý do cấp lại
+                                    <select name="reason">
+                                        <option value="unreadable_qr">Khách không quét được QR</option>
+                                        <option value="lost_link">Khách làm mất đường dẫn</option>
+                                        <option value="other">Lý do khác</option>
+                                    </select>
+                                </label>
+                                <label class="field">Phương thức xác minh khách
+                                    <select name="verification_method">
+                                        <option value="payment_proof">Đối chiếu chứng từ thanh toán</option>
+                                        <option value="manager_verified">Quản lý xác minh trực tiếp</option>
+                                    </select>
+                                </label>
+                                <label class="field">Ghi chú đối soát (không nhập token/ảnh nhạy cảm)
+                                    <input name="verification_note" maxlength="200" placeholder="VD: Khớp mã giao dịch VNPay và giờ chụp">
+                                </label>
+                                <button class="button button-primary" name="action" value="reissue_qr">Thu hồi link cũ &amp; Cấp lại QR</button>
+                            </form>
+
+                            <h3 style="margin-top:1.25rem;">4. Nhật ký cấp lại (Audit Logs)</h3>
+                            <?php if (empty($collectionDetail['audit_logs'])): ?>
+                                <p class="muted">Chưa có lần cấp lại QR nào.</p>
+                            <?php else: ?>
+                                <ul style="padding-left:1.1rem;font-size:0.85rem;">
+                                    <?php foreach ($collectionDetail['audit_logs'] as $log): ?>
+                                        <li>
+                                            <strong><?= e((string) $log['recorded_at']) ?></strong> · <?= e((string) $log['actor_email']) ?> ·
+                                            <?= e((string) $log['reason']) ?> / <?= e((string) $log['verification_method']) ?>
+                                            <?php if (!empty($log['verification_note'])): ?> — <?= e((string) $log['verification_note']) ?><?php endif ?>
+                                        </li>
+                                    <?php endforeach ?>
+                                </ul>
+                            <?php endif ?>
+                        </div>
+                    </div>
+                </div>
+            <?php endif ?>
         <?php endif ?>
 
         <?php if ($page === 'orders' && $canOps): ?>
@@ -457,21 +692,39 @@ $statusLabels = [
         <?php if ($page === 'accounts' && $isOwner): ?>
             <div class="page-heading">
                 <div>
-                    <span class="eyebrow">PHASE 2 · QUẢN TRỊ QUYỀN</span>
+                    <span class="eyebrow">PHASE 2 &amp; 4 · QUẢN TRỊ QUYỀN</span>
                     <h1>Quản lý tài khoản nhân viên</h1>
-                    <p>Gán vai trò theo cơ sở và khóa quyền khi nhân sự nghỉ việc.</p>
+                    <p>Gán vai trò theo cơ sở, cấp quyền hỗ trợ ảnh khách (UC03) cho nhân viên trực ca và khóa quyền khi nhân sự nghỉ việc.</p>
                 </div>
             </div>
             <div class="panel">
                 <div class="table-scroll">
                     <table>
-                        <thead><tr><th>Email</th><th>Vai trò</th><th>Trạng thái</th></tr></thead>
+                        <thead><tr><th>Email</th><th>Vai trò</th><th>Trạng thái</th><th>Hỗ trợ ảnh (UC03)</th></tr></thead>
                         <tbody>
                             <?php foreach ($accounts as $account): ?>
                                 <tr>
                                     <td><?= e((string) ($account['email'] ?? '')) ?></td>
                                     <td><?= e($roles[$account['role']] ?? $account['role']) ?></td>
                                     <td><span class="badge <?= !empty($account['locked']) ? 'danger' : 'success' ?>"><?= !empty($account['locked']) ? 'Đã khóa' : 'Hoạt động' ?></span></td>
+                                    <td>
+                                        <?php if ($account['role'] === 'owner' || $account['role'] === 'manager'): ?>
+                                            <span class="badge success">Mặc định theo vai trò</span>
+                                        <?php elseif ($account['role'] === 'staff'): ?>
+                                            <form method="post" style="display:inline-flex;gap:6px;align-items:center;">
+                                                <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+                                                <input type="hidden" name="branch" value="<?= e($site) ?>">
+                                                <input type="hidden" name="page" value="accounts">
+                                                <input type="hidden" name="email" value="<?= e((string) ($account['email'] ?? '')) ?>">
+                                                <input type="hidden" name="enabled" value="<?= !empty($account['photo_support']) ? '0' : '1' ?>">
+                                                <button class="button button-outline button-small" name="action" value="set_photo_support">
+                                                    <?= !empty($account['photo_support']) ? 'Đang bật · Tắt' : 'Đang tắt · Bật' ?>
+                                                </button>
+                                            </form>
+                                        <?php else: ?>
+                                            <span class="muted">Không áp dụng</span>
+                                        <?php endif ?>
+                                    </td>
                                 </tr>
                             <?php endforeach ?>
                         </tbody>
@@ -530,8 +783,22 @@ $statusLabels = [
         <?php endif ?>
     </main>
     <footer class="admin-footer">
-        Photo Rain Studio <span>Phase 3 · Dịch vụ &amp; Thanh toán VNPay Sandbox</span>
+        Photo Rain Studio <span>Phase 4 · Chụp ảnh, Lưu trữ Storage &amp; Gallery</span>
     </footer>
 </div>
+<?php if ($reissuedGalleryUrl !== ''): ?>
+<script src="assets/vendor/qrcode.js"></script>
+<script>
+(() => {
+    const box = document.getElementById('reissued-qr-box');
+    if (box && typeof window.qrcode === 'function') {
+        const qr = window.qrcode(0, 'M');
+        qr.addData(box.dataset.qrUrl);
+        qr.make();
+        box.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
+    }
+})();
+</script>
+<?php endif ?>
 </body>
 </html>

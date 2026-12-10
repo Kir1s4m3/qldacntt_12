@@ -41,7 +41,7 @@ require __DIR__ . '/partials/head.php';
 <footer class="site-footer">
     <span><?= e($config['tagline']) ?></span>
     <?php if ($isAuthMode): ?>
-        <span class="demo-label">VNPay Sandbox · Xác nhận thanh toán qua máy chủ</span>
+        <span class="demo-label">VNPay Sandbox · Lưu trữ Supabase Storage (private)</span>
     <?php else: ?>
         <span class="demo-label">Bản trải nghiệm · thanh toán & in ảnh mô phỏng</span>
     <?php endif ?>
@@ -54,7 +54,7 @@ require __DIR__ . '/partials/head.php';
         <p>Vui lòng liên hệ nhân viên trực ca tại quầy.
             Cho nhân viên biết bạn đang dùng <?= e($displayBooth) ?> (<?= e($displayBranch) ?>).</p>
         <?php if ($isAuthMode): ?>
-            <p class="muted">Nếu bạn đã thanh toán nhưng máy chưa mở lượt chụp, hãy cung cấp mã đơn hàng hoặc mã giao dịch VNPay cho nhân viên kiểm tra.</p>
+            <p class="muted">Nếu bạn đã thanh toán hoặc chưa nhận được ảnh, hãy cung cấp mã đơn hàng hoặc mã giao dịch VNPay cho nhân viên kiểm tra.</p>
         <?php else: ?>
             <p class="muted">Đây là bản UI thử nghiệm. Mã thanh toán chưa kết nối ngân hàng.</p>
         <?php endif ?>
