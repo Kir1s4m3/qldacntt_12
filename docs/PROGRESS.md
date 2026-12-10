@@ -1,6 +1,6 @@
 # Tiến độ PhotoRain
 
-Cập nhật ngày **11/12/2026** (nhánh `phase3`).
+Cập nhật ngày **11/12/2026** (nhánh `phase5`).
 
 ---
 
@@ -17,7 +17,10 @@ Cập nhật ngày **11/12/2026** (nhánh `phase3`).
 | **Phase 4 – Migration DB (`002_phase4_photo_storage.sql`, `003_phase4_hardening.sql`) & Phân quyền hỗ trợ ảnh** | Đã triển khai & Đã kiểm thử PGlite (chờ chạy trên Supabase thật) | Bổ sung trạng thái `syncing` cho `photo_sessions`, `branch_memberships.photo_support`, mở rộng `photo_collections`/`audit_logs`, 10 RPC `service_role` và 6 RPC `authenticated` cho tra cứu/cấp lại QR; hardening `003` bổ sung khóa chống upload/phục hồi sau hết hạn hoặc cleanup, chống ghi đè ảnh đã bàn giao, kiểm tra SHA-256 khi khôi phục ảnh thiếu và phục hồi QR khi mất phản hồi `finalize`. |
 | **Phase 4 – Chụp ảnh thật, IndexedDB, Storage (`customer-photos`) & Đồng bộ UC02** | Đã triển khai & Đã kiểm thử cục bộ (chờ nghiệm thu Storage thật) | `PhotoValidator` (khớp chặt MIME `finfo`), `SupabaseStorageClient` (`apikey: sb_secret_*`, `verifyObjectIntegrity()` đối chiếu tồn tại/MIME/kích thước/SHA-256 thật), `PhotoSyncController`, `kiosk-idb.js` và `kiosk.js` (`auth` dùng webcam thật, kiểm tra `response.ok` trước khi giải phóng `#handoff-sync-btn`, phục hồi QR khi mất phản hồi `finalize`, chặn `PHOTORAIN_MODE=demo` qua Ngrok). |
 | **Phase 4 – QR, Gallery điện thoại, Tra cứu ảnh, Cấp lại QR (UC03) & Dọn ảnh hết hạn** | Đã triển khai & Đã kiểm thử cục bộ (chờ nghiệm thu Storage & Ngrok thật) | `GalleryController`, `GalleryApiController`, `gallery.php`, `gallery.js` (token hash, Signed URL ngắn hạn, giao diện 390px, báo lỗi thực không dùng ảnh mẫu); `AccessController`/`access.php` thêm tab Tra cứu ảnh khách + đối soát thanh toán + cấp lại QR giữ hạn 7 ngày + ghi `audit_logs`; `scripts/cleanup-expired-photos.php` hỗ trợ `--dry-run`/`--execute`. |
-| **Phase 5–7 – Vận hành vật tư, Nhân sự/Ca/Lương, Chốt ca/Tài chính** | Chưa triển khai đầy đủ | Trong chế độ `auth`, chỉ đọc dữ liệu cơ bản từ Phase 2 (`staff_shifts`, `media_assets`, `booth_incidents`) và gắn nhãn rõ chưa kết nối backend đầy đủ. |
+| **Phase 5 – Migration DB (`004_phase5_operations.sql`) & Phân quyền vận hành** | Đã triển khai & Đã kiểm thử PGlite (chờ chạy trên Supabase thật) | Bổ sung `booth_devices`, `booth_maintenance_logs`, `branch_inventories`, `accessory_units`, `media_folders`, `operational_audit_logs`, trigger bảo vệ `stock_movements` bất biến, mở rộng `booth_incidents` (UC04), `print_jobs` (trừ giấy in 1 lần), khóa `media_files.pending_sha256` chống ghi đè đồng thời Phase 4, helper `_require_branch_role()` và 27 RPC vận hành RBAC. |
+| **Phase 5 – Cơ sở, Phòng/Thiết bị, Sự cố UC04, Kho vật tư, In ấn & Khắc phục upload đồng thời Phase 4** | Đã triển khai & Đã kiểm thử cục bộ (Unit + PGlite tuần tự + HTTP mock 2 worker song song + Playwright) | `AccessController`, `access.php`, `KioskApiController` kiểm tra sẵn sàng máy/giấy/mực/thiết bị trọng yếu trước khi tạo đơn; UC04 khóa trùng sự cố & yêu cầu kết quả xử lý; nhập/xuất/kiểm kê/hỏng/nạp máy khóa `FOR UPDATE` chống xuất vượt tồn; xác nhận kết quả in trừ giấy 1 lần; `SupabaseStorageClient::uploadObject()` mặc định `x-upsert: false` + `PhotoSyncController` giữ nguyên object cũ khi trùng/xung đột `409`. |
+| **Phase 5 – Kho tư liệu Media riêng (`media-library` private)** | Đã triển khai & Đã kiểm thử cục bộ (chờ nghiệm thu bucket Storage thật) | `MediaAssetValidator`, `SupabaseStorageClient::forMediaLibrary()`, `MediaAssetController`, `public/api/media/download.php`, `.htaccess`: tách hẳn `media-library` khỏi `customer-photos`; `owner`/`manager`/`media` quản lý tư liệu theo cơ sở; chặn `media` khỏi ảnh khách và chặn `technician`/`staff` khỏi kho Media. |
+| **Phase 6–7 – Nhân sự/Ca/KPI/Lương & Doanh thu/Đối soát/Chốt ca** | Chưa triển khai đầy đủ | Giữ nguyên ranh giới Phase 6–7 trong `access.php` (đánh dấu rõ các tab Nhân sự & Tài chính chưa kết nối nghiệp vụ đầy đủ). |
 
 ---
 
@@ -29,21 +32,23 @@ Cập nhật ngày **11/12/2026** (nhánh `phase3`).
 | `database/migrations/001_phase3_services_payments.sql` | Bảng & cột Phase 3, seed `classic/mono/film`, `STRIP_4/GRID_4` (70k/100k/+20k), ẩn `DEMO_*`, RBAC/RLS & 9 RPC Kiosk/VNPay | Đạt (`tests/phase3-db.cjs`) | Đã áp dụng và kiểm thử thanh toán thực tế bởi chủ dự án |
 | `database/migrations/002_phase4_photo_storage.sql` | Trạng thái `syncing`, `deliver_shots` cho `allocate_collection()`, `photo_support`, `audit_logs` mở rộng, 10 RPC Storage/Gallery/Cleanup & 6 RPC hỗ trợ ảnh RBAC | Đạt (`tests/phase4-db.cjs`) | **Chưa** — chờ chủ dự án chạy trên Supabase SQL Editor |
 | `database/migrations/003_phase4_hardening.sql` | Khóa serialize cleanup/upload (`for update`), chặn upload/confirm/handoff/phục hồi sau hết hạn hoặc đã cleanup, chống ghi đè ảnh đã `stored`, kiểm tra SHA-256 khi khôi phục ảnh thiếu, phục hồi QR mất phản hồi `finalize` & trả `sha256` cho đối chiếu Storage | Đạt (`tests/phase4-db.cjs`) | **Chưa** — chạy nối tiếp ngay sau `002` (không reset DB) |
+| `database/migrations/004_phase5_operations.sql` | Mở rộng Phase 5: `booth_devices`, `booth_maintenance_logs`, `branch_inventories`, `accessory_units`, `media_folders`, `operational_audit_logs`, trigger chống sửa/xóa `stock_movements`, UC04 trên `booth_incidents`, trừ giấy in 1 lần trên `print_jobs`, `pending_sha256` chống ghi đè đồng thời Phase 4, bucket `media-library`, 27 RPC vận hành RBAC | Đạt (`tests/phase5-db.cjs`, tuần tự trên PGlite) | **Chưa** — chạy nối tiếp sau `003` (không reset DB) |
 
 ---
 
-## 3. Kết quả kiểm thử sau lần chỉnh sửa cuối (Phase 4 & Hardening)
+## 3. Kết quả kiểm thử sau lần chỉnh sửa cuối (Phase 5 & Hồi quy Phase 1–4)
 
 | Bộ kiểm thử | Phạm vi & Môi trường | Kết quả quan sát |
 |---|---|---|
-| Cú pháp PHP (`php -l`) | **58** tệp `.php` trong `app/`, `config/`, `core/`, `public/`, `scripts/`, `tests/` | **PASS** (0 lỗi) |
-| `tests/phase4-storage-unit.php` | Unit test PHP (`php`): `PhotoValidator` (MIME thực tế khớp `getimagesizefromstring`), `SupabaseStorageClient` (`sb_secret_*`, chặn path traversal, `extractObjectMetadata()`, `verifyObjectIntegrity()` kiểm tra MIME/byte size/SHA-256 giả mạo cùng kích thước), allowlist RPC, `ServerSettings::isDirectLocalRequest()`, `APP_URL`, `scripts/cleanup-expired-photos.php` (`--dry-run` & `--execute` với mock) | **PASS** |
-| `tests/phase4-db.cjs` | PGlite 0.6.3 (PostgreSQL in-memory, fixture `auth`/`storage`/`service_role`): migration `002` + `003`, gói `5/5` & `1/1`, khóa chống upload/phục hồi sau hết hạn/cleanup, chống ghi đè ảnh đã `stored`, khớp SHA-256 khi khôi phục ảnh thiếu, phục hồi QR giới hạn sau mất phản hồi `finalize`, trạng thái Gallery, cấp lại QR giữ hạn gốc + `audit_logs`, RBAC & cleanup | **PASS** |
-| `tests/phase4-http.cjs` | HTTP mock (`php -S` + `phase4-router.php` mock Storage & Supabase): đối chiếu checksum SHA-256 thật của object bị sửa 1 byte cùng kích thước/MIME, chống ghi đè slot đã lưu (`409 slot_already_stored`), chặn khôi phục sai SHA-256 (`409 slot_checksum_mismatch`), phục hồi QR sau `finalize` rớt phản hồi (`503` -> retry `200`), chặn thao tác trên bộ ảnh hết hạn/đã cleanup (`410`), `5/5` & `1/1`, Gallery & cô lập chéo Kiosk | **PASS** |
-| `tests/phase4-browser.cjs` | Playwright trên Microsoft Edge headless (fake webcam, `phase4-router.php`): IDB mid-capture reload, bảo vệ `#handoff-sync-btn` không reset Kiosk khi API `handoff-recovery.php` trả `503` và chỉ reset khi `200`, phục hồi QR tự động sau khi `finalize-session.php` rớt phản hồi `503`, `5/5` Storage QR, 390px mobile Gallery không ảnh mẫu (0 lỗi JS & HTTP ngoài các ca lỗi giả lập chủ đích) | **PASS** |
+| Cú pháp PHP (`php -l`) | **63** tệp `.php` trong `app/`, `config/`, `core/`, `public/`, `scripts/`, `tests/` | **PASS** (0 lỗi) |
+| `tests/phase5-unit.php` | Unit test PHP (`php`): `MediaAssetValidator` (MIME thật `finfo`, chữ ký nhị phân JPG/PNG/WebP/PDF/MP4, chặn giả mạo phần mở rộng, giới hạn 25 MiB, chuẩn hóa tên tệp), `SupabaseStorageClient::forMediaLibrary()`, `validateMediaObjectPath()`, mặc định `x-upsert: false` | **PASS** |
+| `tests/phase5-db.cjs` | PGlite 0.6.3 (PostgreSQL in-memory **tuần tự**, nối tiếp `001`+`002`+`003`+`004`): cơ sở/phòng/thiết bị trọng yếu, từ chối Kiosk khi máy bảo trì/thiếu giấy, UC04 chống trùng & bảo toàn đơn đang phục vụ, tồn kho cơ sở tách khỏi máy & chặn xuất vượt tồn, trigger bất biến `stock_movements`, trừ giấy `print_jobs` tối đa 1 lần khi retry, khóa `pending_sha256` chống slot tranh chấp, kho Media tách biệt ảnh khách, RBAC 5 vai trò & khóa tài khoản. *(Lưu ý: PGlite chạy tuần tự nên không tự chứng minh lock contention đa kết nối thật)* | **PASS** |
+| `tests/phase5-http.cjs` | HTTP mock với **2 worker `php -S` chạy song song** dùng chung session path & file lock `flock` (`phase5-router.php`): tranh chấp 2 yêu cầu xuất kho đồng thời (chỉ 1 thành công, 1 bị từ chối vượt tồn), tranh chấp 2 yêu cầu upload đồng thời khác SHA-256 ở Phase 4 (`x-upsert: false` bảo toàn object Storage đầu tiên và trả `409`), UC04 đầy đủ, tách riêng `media-library`/`customer-photos`, RBAC Owner/Manager/Staff/Technician/Media & tài khoản bị khóa | **PASS** |
+| `tests/phase5-browser.cjs` | Playwright trên Microsoft Edge headless (`phase5-router.php`): Owner thao tác CRUD cơ sở/phòng/thiết bị/kho/nạp máy/UC04/Media upload & download, cô lập vai trò `Media` (không thấy tab ảnh khách hay kho/thiết bị ngoài quyền), kiểm tra bố cục mobile 390px, 0 lỗi JS & HTTP ngoài ý muốn | **PASS** |
+| Hồi quy Phase 4 (`phase4-storage-unit.php`, `phase4-db.cjs`, `phase4-http.cjs`, `phase4-browser.cjs`) | Unit test PHP, PGlite 0.6.3, HTTP mock (`x-upsert: false` + 409 conflict guard) & Playwright fake webcam (`5/5`, IndexedDB, QR) | **PASS** |
 | Hồi quy Phase 2 & Phase 3 (`foundation-client.php`, `phase3-vnpay-unit.php`, `foundation-db.cjs`, `phase3-db.cjs`, `auth-session.cjs`, `phase3-http.cjs`, `phase3-kiosk-ux.cjs`) | Unit test PHP, PGlite 0.6.3, HTTP mock & Playwright UX 5 giây sau thanh toán | **PASS** |
-| Hồi quy giao diện mẫu (`tests/ui-smoke.cjs`, `tests/staff-smoke.cjs`) | Playwright trên Microsoft Edge headless (`PHOTORAIN_MODE=demo`, `php -S 127.0.0.1:8091 -t public`, tách khỏi cổng `8088` đang chạy chế độ `auth`): Kiosk demo, Admin, Staff, responsive 390px, 0 lỗi JS/HTTP | **PASS** |
-| Supabase Storage thật & Ngrok trên điện thoại | Chưa kiểm thử dịch vụ thật cho Phase 4 (chờ áp dụng `002` + `003`, kiểm tra bucket private `customer-photos` và chạy thử luồng Kiosk → Storage → QR trên điện thoại) | **Chờ nghiệm thu thật** (Phase 3 VNPay Sandbox thật đã đạt trước đó) |
+| Hồi quy giao diện mẫu (`tests/ui-smoke.cjs`, `tests/staff-smoke.cjs`) | Playwright trên Microsoft Edge headless (`PHOTORAIN_MODE=demo`, `php -S 127.0.0.1:8091 -t public`): Kiosk demo, Admin, Staff, responsive 390px, 0 lỗi JS/HTTP | **PASS** |
+| Supabase PostgreSQL thật & Storage (`customer-photos`, `media-library`) | Chưa chạy kiểm thử tương tranh đa kết nối thật và Storage thật cho Phase 4–5 (chờ áp dụng `002`→`004`, tạo bucket private `media-library` và nghiệm thu trực tiếp) | **Chờ nghiệm thu thật** (Phase 3 VNPay Sandbox thật đã đạt trước đó) |
 
 ---
 
@@ -62,21 +67,29 @@ Không sửa trực tiếp hai tệp DOCX trong Phase 4; bổ sung các điểm 
    - Bổ sung cột truy vết trên `audit_logs` khi cấp lại QR (`actor_user_id`, `branch_id`, `verification_method`, `reason`), giữ nguyên hạn 7 ngày từ lần đủ bộ đầu tiên và không ghi token/Signed URL vào nhật ký.
    - Bổ sung kịch bản CLI `scripts/cleanup-expired-photos.php` (`--dry-run` / `--execute`) kèm hướng dẫn lên lịch Task Scheduler/Cron (chưa tự kích hoạt xóa ảnh thật).
    - Bổ sung cơ chế khóa chống upload/phục hồi sau khi hết hạn hoặc đã cleanup, chống ghi đè ảnh đã bàn giao khác SHA-256, đối chiếu checksum SHA-256 + MIME + kích thước object Storage thật với PostgreSQL và phục hồi QR giới hạn khi rớt phản hồi `finalize`.
+6. **Vận hành phòng/thiết bị, sự cố UC04, kho vật tư & kho tư liệu Media (`004_phase5_operations.sql`):**
+   - Ánh xạ `shootingRooms` + `devices` trong PTTKHT sang `booths` + `booth_devices` + `booth_maintenance_logs` (gắn trạng thái sẵn sàng, thiết bị trọng yếu và giấy/mực nạp sẵn trên máy, tách biệt với tồn kho tại cơ sở).
+   - Chuẩn hóa vòng đời UC04 trên `booth_incidents` (`open` → `in_progress` → `resolved`), chặn tạo trùng phiếu đang mở trên cùng máy/thiết bị, bắt buộc `resolution_note`, hỗ trợ gắn `affected_order_id`, không tự đưa máy về `ready` nếu còn thiết bị lỗi hoặc thiếu vật tư, và bảo toàn toàn bộ đơn hàng/lượt chụp/ảnh của khách đang chụp khi máy chuyển trạng thái.
+   - Bổ sung `branch_inventories` và `accessory_units` (kèm ngưỡng tồn tối thiểu, số lượng hỏng, nhập/xuất/kiểm kê/nạp vào máy nguyên tử qua `FOR UPDATE`), bảo vệ `stock_movements` bất biến bằng trigger chặn `UPDATE`/`DELETE`, ghi nhật ký `operational_audit_logs`.
+   - Liên kết in ấn qua `print_jobs`: không tự trừ giấy khi khách thanh toán; chỉ trừ giấy trên máy tối đa **1 lần** (`paper_deducted_count`) khi nhân viên có quyền xác nhận kết quả in thực tế hoặc tạo lệnh in lại (`confirm_print_job_result`, `create_reprint_job`). Chưa tự động trừ mực theo định mức cứng khi chưa có máy in thực tế.
+   - Tách riêng kho tư liệu Media qua `media_folders`, `media_assets` và bucket private `media-library` (`public/api/media/download.php`), cô lập vai trò `Media` khỏi `customer-photos`.
+   - Xử lý tồn đọng Phase 4: mặc định `x-upsert: false` trên `SupabaseStorageClient::uploadObject()` và khóa `pending_sha256` trên `media_files` để hai upload đồng thời không ghi đè object Storage khác nội dung.
 
 ---
 
-## 5. Việc cần thực hiện để nghiệm thu Phase 4 trên dịch vụ thật
+## 5. Việc cần thực hiện để nghiệm thu Phase 4–5 trên dịch vụ thật
 
-1. **Áp dụng migration Phase 4 & Hardening:** Mở Supabase Dashboard → **SQL Editor**, chạy lần lượt `database/migrations/002_phase4_photo_storage.sql` (nếu chưa chạy) và `database/migrations/003_phase4_hardening.sql` (không chạy lại `schema.sql` hay `001_phase3_services_payments.sql`).
-2. **Kiểm tra bucket private `customer-photos`:** Trong Supabase Dashboard → **Storage**, xác nhận bucket `customer-photos` đang tồn tại và ở trạng thái **Private** (tuyệt đối không bật Public).
+1. **Áp dụng lần lượt các migration còn thiếu trên Supabase SQL Editor:**
+   - Mở Supabase Dashboard → **SQL Editor**, chạy theo đúng thứ tự những tệp chưa áp dụng: `002_phase4_photo_storage.sql` (nếu chưa chạy) → `003_phase4_hardening.sql` (nếu chưa chạy) → `004_phase5_operations.sql` (tuyệt đối không chạy lại `schema.sql` hay `001_phase3_services_payments.sql`).
+2. **Kiểm tra & tạo Bucket Storage Private:**
+   - Trong Supabase Dashboard → **Storage**, xác nhận bucket `customer-photos` vẫn đang ở chế độ **Private** (tuyệt đối không bật Public).
+   - Tạo bucket mới tên chính xác `media-library` và đặt chế độ **Private** (tắt Public bucket).
 3. **Kiểm tra `.env` cục bộ:** Đảm bảo `PHOTORAIN_MODE=auth`, `SUPABASE_SECRET_KEY=sb_secret_...`, và `APP_URL=https://<domain-ngrok-hoac-tunnel-hien-tai>` khớp URL công khai đang trỏ vào `public/`.
-4. **Nghiệm thu thực tế trên Kiosk, Admin/Staff & điện thoại:**
-   - Thanh toán thành công VNPay Sandbox trên Kiosk (có webcam thật) → chụp 4 ảnh, ghép khung, kiểm tra thanh tiến độ upload `5/5`, quét QR từ điện thoại mở `gallery.php?token=...` qua Ngrok và tải ảnh thật từ Signed URL.
-   - Kiểm tra một trường hợp rút mạng giữa chừng, tải lại trang trên cùng kiosk để xác minh phục hồi từ IndexedDB.
-   - Vào `admin.php` / `staff.php` mục **Tra cứu ảnh**, xác minh trạng thái `5/5` hoặc `x/5`, kiểm tra Owner bật/tắt quyền hỗ trợ ảnh cho `staff`, cấp lại QR mới (xác nhận QR cũ báo đã thu hồi và `audit_logs` ghi nhận đầy đủ).
-   - Chạy thử dọn ảnh hết hạn ở chế độ chỉ đọc: `& C:\xampp\php\php.exe scripts/cleanup-expired-photos.php --dry-run`.
-5. **Tồn đọng từ Phase 2 (giữ nguyên nhắc nhở):** Hoàn tất biên bản kiểm thử khóa tài khoản giữa 2 trình duyệt trên project thật khi nghiệm thu chung.
-6. **Giai đoạn tiếp theo theo lộ trình:** **Phase 5 – Quản lý vận hành** (chỉ triển khai khi có yêu cầu).
+4. **Nghiệm thu thực tế Phase 4 & Phase 5:**
+   - **Phase 4 (Kiosk & Gallery):** Thanh toán VNPay Sandbox → chụp 4 ảnh, ghép khung, kiểm tra upload `5/5`, quét QR mở `gallery.php?token=...` qua Ngrok, kiểm tra rút mạng & tải lại trang phục hồi từ IndexedDB, kiểm tra tab Tra cứu ảnh & cấp lại QR trên `admin.php`/`staff.php`, chạy thử `& C:\xampp\php\php.exe scripts/cleanup-expired-photos.php --dry-run`.
+   - **Phase 5 (Vận hành, UC04, Kho & Media):** Trên `admin.php`/`staff.php` với các vai trò Owner/Manager/Staff/Technician/Media thật: thêm/sửa thiết bị phòng, chuyển máy sang `maintenance` và xác nhận Kiosk bị chặn tạo đơn mới (`409`); tạo phiếu sự cố UC04, thử tạo phiếu trùng (bị chặn), cho Technician tiếp nhận và đóng phiếu; nhập/xuất kho, nạp giấy vào máy, thử xuất vượt tồn (bị chặn), xác nhận kết quả in thực tế và kiểm tra giấy trên máy chỉ trừ 1 lần; upload và tải tư liệu trong `media-library` bằng tài khoản Media và xác nhận tài khoản Media bị từ chối khi vào tab Tra cứu ảnh khách.
+5. **Tồn đọng từ Phase 2 (giữ nguyên nhắc nhở):** Hoàn tất biên bản kiểm thử khóa tài khoản và truy cập trái quyền giữa 2 trình duyệt trên project thật khi nghiệm thu chung.
+6. **Giai đoạn tiếp theo theo lộ trình:** **Phase 6 – Quản lý nhân sự** và **Phase 7 – Quản lý tài chính** (chỉ triển khai khi có yêu cầu).
 
 ---
 

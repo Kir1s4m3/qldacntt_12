@@ -97,7 +97,16 @@ class SupabaseClient
             $body = curl_exec($request);
             $status = curl_getinfo($request, CURLINFO_RESPONSE_CODE);
             if ($body === false || $status < 200 || $status >= 300) {
-                throw new RuntimeException('Supabase request failed (HTTP ' . $status . ').');
+                $errInfo = is_string($body) ? json_decode($body, true) : null;
+                $pgCode = is_array($errInfo) ? (string) ($errInfo['code'] ?? '') : '';
+                $pgMsg = is_array($errInfo) ? (string) ($errInfo['message'] ?? '') : '';
+                if ($status === 401 || $status === 403 || $pgCode === '42501') {
+                    throw new RuntimeException('Access denied (HTTP ' . $status . ').', 403);
+                }
+                throw new RuntimeException(
+                    $pgMsg !== '' ? ('Supabase RPC error: ' . $pgMsg) : ('Supabase request failed (HTTP ' . $status . ').'),
+                    $status > 0 ? $status : 500
+                );
             }
             if ($body === '' || $body === 'null') {
                 return [];

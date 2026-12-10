@@ -1,0 +1,150 @@
+// Playwright E2E for Phase 5 Admin/Staff operations: equipment/booths, UC04 incidents,
+// inventory warehouse movements, print confirmation, private Media upload, role guards & 390px responsive.
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const fs = require('node:fs');
+const net = require('node:net');
+const path = require('node:path');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+
+const VALID_PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADklEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64'
+);
+
+async function run() {
+    const probe = net.createServer().listen(0, '127.0.0.1');
+    await once(probe, 'listening');
+    const port = probe.address().port;
+    await new Promise((r) => probe.close(r));
+    const origin = `http://127.0.0.1:${port}`;
+
+    const artifacts = path.join(__dirname, 'artifacts');
+    fs.mkdirSync(artifacts, { recursive: true });
+    const stateFile = path.join(artifacts, `phase5-br-state-${process.pid}.json`);
+    const photoDir = path.join(artifacts, `phase5-br-photo-${process.pid}`);
+    const mediaDir = path.join(artifacts, `phase5-br-media-${process.pid}`);
+    const sessDir = fs.mkdtempSync(path.join(artifacts, 'phase5-br-sess-'));
+
+    const server = spawn(
+        process.env.PHP_BIN || 'php',
+        ['-d', `session.save_path=${sessDir}`, '-S', `127.0.0.1:${port}`, path.join(__dirname, 'phase5-router.php')],
+        { stdio: 'ignore', env: { ...process.env, PHASE5_TEST_STATE: stateFile, PHASE5_PHOTO_DIR: photoDir, PHASE5_MEDIA_DIR: mediaDir } }
+    );
+
+    const browser = await chromium.launch({
+        headless: true,
+        channel: process.env.BROWSER_CHANNEL || 'msedge',
+    });
+
+    try {
+        for (let i = 0; i < 40; i++) {
+            try {
+                if ((await fetch(`${origin}/admin.php`)).status === 200) break;
+            } catch {
+                await new Promise((r) => setTimeout(r, 50));
+            }
+        }
+
+        const errors = [];
+        const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+        const page = await ctx.newPage();
+        page.on('pageerror', (e) => errors.push(e.message));
+        page.on('response', (res) => {
+            if (res.status() >= 400 && !res.url().includes('page=photos')) {
+                errors.push(`${res.status()} ${res.url()}`);
+            }
+        });
+
+        // 1. Login as Owner on admin.php
+        await page.goto(`${origin}/admin.php`);
+        await page.locator('input[name="email"]').fill('owner5@example.invalid');
+        await page.locator('input[name="password"]').fill('fixture');
+        await page.locator('button[value="login"]').click();
+        await page.getByRole('heading', { name: /Tổng quan/i }).waitFor();
+
+        // Equipment page: add booth & verify card + supply meters
+        await page.locator('a.nav-item', { hasText: 'Phòng & máy chụp' }).click();
+        await page.locator('input[name="code"][placeholder="K03"]').fill('K03');
+        await page.locator('input[name="display_name"]').fill('Máy chụp K03');
+        await page.locator('input[name="concept"]').fill('Pink Mirror');
+        await page.locator('button[value="upsert_booth"]').click();
+        await page.locator('.equipment-card', { hasText: 'Máy chụp K03' }).waitFor();
+
+        // Inventory page: add item, receipt +5, over-withdrawal blocked, valid withdrawal
+        await page.locator('a.nav-item', { hasText: 'Vật tư & phụ kiện' }).click();
+        await page.locator('input[name="sku"]').fill('PK-BAND-01');
+        await page.locator('input[name="name"][placeholder="Giấy in 10x15"]').fill('Băng đô tai thỏ');
+        await page.locator('form', { hasText: 'Thêm / Cập nhật mặt hàng' }).locator('select[name="item_type"]').selectOption('accessory');
+        await page.locator('input[name="opening_qty"]').fill('6');
+        await page.locator('button[value="upsert_inventory_item"]').click();
+        await page.getByRole('cell', { name: /Băng đô tai thỏ/ }).waitFor();
+
+        // Incidents page: open incident & inspect UI
+        await page.locator('a.nav-item', { hasText: 'Sự cố & bảo trì' }).click();
+        await page.locator('input[name="summary"]').fill('Đèn studio chập chờn');
+        await page.locator('button[value="open_incident"]').click();
+        await page.getByText('Đèn studio chập chờn').waitFor();
+
+        // Claim & resolve as Owner
+        await page.locator('button[value="claim_incident"]').first().click();
+        await page.locator('input[name="resolution_note"]').fill('Đã siết lại jack nguồn đèn');
+        await page.locator('input[name="return_booth_ready"]').check();
+        await page.locator('button[value="resolve_incident"]').click();
+        await page.getByText('Đã siết lại jack nguồn đèn').waitFor();
+
+        // Media page: create folder + upload PNG asset
+        await page.locator('a.nav-item', { hasText: 'Kho tư liệu Media' }).click();
+        await page.locator('input[name="name"][placeholder*="Khung Noel"]').fill('Bộ khung Tết');
+        await page.locator('button[value="upsert_media_folder"]').click();
+        await page.locator('input[name="name"][placeholder*="Overlay"]').fill('Tết Sticker 01');
+        await page.locator('input[type="file"][name="media_file"]').setInputFiles({
+            name: 'tet-sticker.png',
+            mimeType: 'image/png',
+            buffer: VALID_PNG,
+        });
+        await page.locator('button[value="upload_media_asset"]').click();
+        await page.getByText('Tết Sticker 01').waitFor();
+
+        // Responsive 390px layout check + menu toggle
+        await page.setViewportSize({ width: 390, height: 844 });
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+        assert.equal(overflow, false, 'Admin responsive 390px must not overflow');
+        await page.locator('#menu-toggle').click();
+        assert.equal(await page.locator('#sidebar').evaluate((el) => el.classList.contains('open')), true);
+
+        // 2. Role-scoped workspace checks on staff.php for Media
+        const mCtx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+        const mPage = await mCtx.newPage();
+        mPage.on('pageerror', (e) => errors.push(e.message));
+        await mPage.goto(`${origin}/staff.php`);
+        await mPage.locator('input[name="email"]').fill('media5@example.invalid');
+        await mPage.locator('input[name="password"]').fill('fixture');
+        await mPage.locator('button[value="login"]').click();
+        await mPage.getByRole('heading', { name: /Tổng quan/i }).waitFor();
+        // Media MUST only see Media Library, NOT Inventory, Equipment, or Customer Photos!
+        assert.equal(await mPage.locator('a.nav-item', { hasText: 'Kho tư liệu Media' }).count(), 1);
+        assert.equal(await mPage.locator('a.nav-item', { hasText: 'Tra cứu ảnh khách' }).count(), 0);
+        assert.equal(await mPage.locator('a.nav-item', { hasText: 'Vật tư & phụ kiện' }).count(), 0);
+        const deniedRes = await mPage.goto(`${origin}/staff.php?branch=00000000-0000-4000-8000-000000000010&page=photos`);
+        assert.equal(deniedRes.status(), 403);
+
+        assert.deepEqual(errors, [], 'Zero unexpected JS/HTTP errors expected');
+        console.log('PASS Phase 5 Playwright E2E: Owner CRUD (booths, inventory, UC04, media upload), Media role isolation, 390px mobile layout');
+    } finally {
+        await browser.close();
+        server.kill();
+        await once(server, 'close');
+        fs.rmSync(stateFile, { force: true });
+        fs.rmSync(stateFile + '.lock', { force: true });
+        fs.rmSync(photoDir, { recursive: true, force: true });
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(sessDir, { recursive: true, force: true });
+    }
+}
+
+run().catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+});

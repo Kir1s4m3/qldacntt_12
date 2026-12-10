@@ -165,8 +165,32 @@ final class PhotoSyncController
 
             $uploadedNewObject = false;
             if (!$existingValid) {
-                $storage->uploadObject($objectPath, $binary, $meta['mime_type']);
-                $uploadedNewObject = true;
+                $allowUpsert = ($currentState === 'missing' || $currentState === 'stored');
+                try {
+                    $storage->uploadObject($objectPath, $binary, $meta['mime_type'], $allowUpsert);
+                    $uploadedNewObject = true;
+                } catch (RuntimeException $uploadErr) {
+                    if ($uploadErr->getCode() === 409) {
+                        $existing = $storage->verifyObjectIntegrity(
+                            $objectPath,
+                            $meta['mime_type'],
+                            $meta['byte_size'],
+                            $meta['sha256'],
+                            true
+                        );
+                        if (!$existing['ok']) {
+                            self::sendJson(409, [
+                                'ok' => false,
+                                'error' => 'slot_upload_conflict',
+                                'message' => self::errorMessage('slot_upload_conflict'),
+                            ]);
+                            return;
+                        }
+                    } else {
+                        throw $uploadErr;
+                    }
+                }
+
                 $check = $storage->verifyObjectIntegrity(
                     $objectPath,
                     $meta['mime_type'],
@@ -351,6 +375,7 @@ final class PhotoSyncController
             'collection_expired' => 'Bộ ảnh đã hết hạn lưu trữ 7 ngày hoặc đã được dọn dẹp.',
             'slot_already_stored' => 'Ảnh tại vị trí này đã được bàn giao đủ, không thể ghi đè nội dung khác.',
             'slot_checksum_mismatch' => 'Bản ảnh khôi phục không khớp mã kiểm tra (SHA-256) của ảnh gốc.',
+            'slot_upload_conflict' => 'Vị trí ảnh này đang được đồng bộ bởi một yêu cầu khác với nội dung khác.',
             'invalid_issue' => 'Trạng thái bàn giao không hợp lệ.',
             default => 'Không thể đồng bộ ảnh. Vui lòng thử lại.',
         };

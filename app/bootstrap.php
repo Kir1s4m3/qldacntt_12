@@ -15,6 +15,7 @@ spl_autoload_register(static function (string $class): void {
         'KioskApiController' => 'controllers/KioskApiController.php',
         'PaymentController' => 'controllers/PaymentController.php',
         'PhotoSyncController' => 'controllers/PhotoSyncController.php',
+        'MediaAssetController' => 'controllers/MediaAssetController.php',
         'DemoRepository' => 'models/DemoRepository.php',
         'SupabaseClient' => 'services/SupabaseClient.php',
         'SupabaseServiceClient' => 'services/SupabaseServiceClient.php',
@@ -23,6 +24,7 @@ spl_autoload_register(static function (string $class): void {
         'VnpayService' => 'services/VnpayService.php',
         'KioskAuth' => 'services/KioskAuth.php',
         'PhotoValidator' => 'services/PhotoValidator.php',
+        'MediaAssetValidator' => 'services/MediaAssetValidator.php',
     ];
     if (isset($classes[$class])) {
         require __DIR__ . '/' . $classes[$class];

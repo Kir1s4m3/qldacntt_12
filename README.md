@@ -1,13 +1,14 @@
 # Photo Rain — Hệ thống quản lý cửa hàng Photobooth
 
-Ứng dụng viết bằng **PHP thuần (MVC) + HTML/CSS/JavaScript ES Modules**, kết nối **Supabase PostgreSQL / Auth / Private Storage** và **VNPay Sandbox** (Phase 4).
+Ứng dụng viết bằng **PHP thuần (MVC) + HTML/CSS/JavaScript ES Modules**, kết nối **Supabase PostgreSQL / Auth / Private Storage** và **VNPay Sandbox** (Phase 5).
 
 ## Trạng thái các giai đoạn
 
 - **Phase 1:** Kiến trúc MVC, bảo vệ `.htaccess`, UI mẫu (`PHOTORAIN_MODE=demo`, chỉ cho phép truy cập localhost trực tiếp).
 - **Phase 2:** Supabase Auth, PHP Session, CSRF, RBAC 5 vai trò theo cơ sở, RLS và khóa tài khoản.
 - **Phase 3:** Danh mục dịch vụ & giá từ backend, snapshot đơn hàng, định danh Kiosk bằng token `HttpOnly`, thanh toán VNPay Sandbox (HMAC-SHA512, IPN, Return URL chỉ đọc) và cấp lượt chụp nguyên tử.
-- **Phase 4 (hiện tại):** Chụp ảnh webcam thật trên Kiosk (`auth`), lưu tạm IndexedDB và đồng bộ phục hồi từng vị trí (`5/5` hoặc `1/1`) lên bucket private `customer-photos`, tạo link Gallery token hash + Signed URL ngắn hạn (hạn 7 ngày), màn hình Tra cứu ảnh khách & cấp lại QR có `audit_logs` trong Admin/Staff và script CLI dọn ảnh hết hạn.
+- **Phase 4:** Chụp ảnh webcam thật trên Kiosk (`auth`), lưu tạm IndexedDB và đồng bộ phục hồi từng vị trí (`5/5` hoặc `1/1`) lên bucket private `customer-photos`, tạo link Gallery token hash + Signed URL ngắn hạn (hạn 7 ngày), màn hình Tra cứu ảnh khách & cấp lại QR có `audit_logs` trong Admin/Staff và script CLI dọn ảnh hết hạn.
+- **Phase 5 (hiện tại):** Quản lý cơ sở/phòng/thiết bị (`booth_devices`), quy trình sự cố UC04 (`booth_incidents`), kho vật tư & phụ kiện (`branch_inventories`, `stock_movements` bất biến, `accessory_units`), xác nhận in & trừ giấy một lần (`print_jobs`), kho tư liệu private `media-library` (`MediaAssetController`, `public/api/media/download.php`), khóa upload đồng thời Phase 4 (`x-upsert: false` + `pending_sha256`), giữ nguyên Phase 6–7 ở trạng thái chờ triển khai.
 
 Xem chi tiết tại [docs/PLAN.md](docs/PLAN.md) và [docs/PROGRESS.md](docs/PROGRESS.md).
 
@@ -84,6 +85,25 @@ Xem chi tiết tại [docs/PLAN.md](docs/PLAN.md) và [docs/PROGRESS.md](docs/PR
 
 ---
 
+## Cài đặt & Áp dụng Phase 5 trên Supabase đang hoạt động
+
+> **Quan trọng:** Không chạy lại `database/schema.sql`, `001`, `002` hoặc `003` trên cơ sở dữ liệu đã hoạt động.
+
+1. **Chạy Migration Phase 5 trên Supabase:**
+   - Mở Supabase Dashboard → **SQL Editor → New query**.
+   - Dán và chạy toàn bộ tệp `database/migrations/004_phase5_operations.sql`.
+   - Tệp này bổ sung `booth_devices`, `booth_maintenance_logs`, `branch_inventories`, `accessory_units`, `media_folders`, `operational_audit_logs`, trigger bảo vệ `stock_movements` bất biến, cập nhật UC04 trên `booth_incidents`, trừ giấy in một lần trên `print_jobs`, kiểm tra sẵn sàng máy trên `kiosk_create_order()`, khóa `pending_sha256` chống ghi đè đồng thời Phase 4 và 27 RPC vận hành RBAC.
+
+2. **Tạo & kiểm tra Bucket `media-library` trên Supabase Storage:**
+   - Mở Supabase Dashboard → **Storage → New bucket**.
+   - Tạo bucket tên chính xác `media-library` với chế độ **Private** (tắt Public bucket; không trộn vào `customer-photos`).
+   - Migration `004_phase5_operations.sql` cũng đồng thời đảm bảo bản ghi bucket private và policy hạn chế truy cập trực tiếp.
+
+3. **Kiểm tra `.htaccess` và điểm cuối tải tư liệu:**
+   - Toàn bộ tải xuống tư liệu Media đi qua `public/api/media/download.php` (đã mở trong `.htaccess`), kiểm tra phiên PHP + quyền cơ sở và tạo Signed URL ngắn hạn phía máy chủ.
+
+---
+
 ## Cấu hình VNPay Sandbox & Public Endpoint an toàn
 
 ### 1. Đăng ký và lấy thông tin VNPay Sandbox
@@ -125,11 +145,30 @@ Xem chi tiết tại [docs/PLAN.md](docs/PLAN.md) và [docs/PROGRESS.md](docs/PR
 - Quản lý: [http://localhost/photobooth/public/admin.php](http://localhost/photobooth/public/admin.php)
 - Nhân viên: [http://localhost/photobooth/public/staff.php](http://localhost/photobooth/public/staff.php)
 
-`.htaccess` ở thư mục gốc chặn truy cập trực tiếp vào `.env*`, `app/`, `config/`, `database/`, `docs/`, `scripts/`, `tests/` (trả `403`) và chỉ mở các trang `public/*.php`, `public/api/kiosk/*.php`, `public/api/gallery/*.php`, `public/api/payment/vnpay-ipn.php` và `public/assets/*`.
+`.htaccess` ở thư mục gốc chặn truy cập trực tiếp vào `.env*`, `app/`, `config/`, `database/`, `docs/`, `scripts/`, `tests/` (trả `403`) và chỉ mở các trang `public/*.php`, `public/api/kiosk/*.php`, `public/api/gallery/*.php`, `public/api/media/download.php`, `public/api/payment/vnpay-ipn.php` và `public/assets/*`.
 
 ---
 
 ## Kiểm thử tự động (Cục bộ — Không kết nối dịch vụ thật)
+
+### Kiểm thử Phase 5
+```powershell
+# 1. Unit test MediaAssetValidator, SupabaseStorageClient (x-upsert: false & media-library)
+& C:\xampp\php\php.exe tests/phase5-unit.php
+
+# 2. Kiểm thử Database migration 004 (PGlite 0.6.3 tuần tự, kế thừa 001 + 002 + 003)
+$env:PGLITE_MODULE = "$env:TEMP\photorain-pglite\node_modules\@electric-sql\pglite"
+node tests/phase5-db.cjs
+
+# 3. Kiểm thử HTTP mô phỏng 2 PHP worker song song (khóa xuất kho đồng thời, xung đột upload Phase 4, UC04, Media, RBAC)
+$env:PHP_BIN = 'C:\xampp\php\php.exe'
+node tests/phase5-http.cjs
+
+# 4. Kiểm thử E2E Playwright (Owner quản lý máy/kho/UC04/Media, cô lập vai trò Media, responsive 390px)
+$env:PHP_BIN = 'C:\xampp\php\php.exe'
+$env:PLAYWRIGHT_MODULE = 'đường-dẫn-tới-node_modules\playwright'
+node tests/phase5-browser.cjs
+```
 
 ### Kiểm thử Phase 4
 ```powershell

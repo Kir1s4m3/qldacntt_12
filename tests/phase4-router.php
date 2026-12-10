@@ -23,10 +23,13 @@ final class Phase4FixtureStorageClient extends SupabaseStorageClient
         }
     }
 
-    public function uploadObject(string $objectPath, string $binary, string $mimeType): array
+    public function uploadObject(string $objectPath, string $binary, string $mimeType, bool $upsert = false): array
     {
         $clean = self::validateObjectPath($objectPath);
         $target = $this->storageDir . '/' . str_replace('/', '_', $clean);
+        if (!$upsert && is_file($target)) {
+            throw new RuntimeException('storage_object_exists', 409);
+        }
         file_put_contents($target, $binary);
         file_put_contents($target . '.meta.json', json_encode(['mime_type' => $mimeType, 'size' => strlen($binary)]));
         return ['Key' => self::BUCKET . '/' . $clean];
