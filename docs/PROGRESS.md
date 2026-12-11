@@ -113,3 +113,9 @@ Không sửa trực tiếp hai tệp DOCX trong Phase 4; bổ sung các điểm 
 | workShifts, attendanceRecords | `staff_shifts` và `attendance` (Phase 6). |
 | salaryPolicies, employeeSalaryPolicies, kpiCriteria, policyKpiCriteria, kpiAssessments, payrolls, payrollEntries | `payroll_entries` (Phase 6). |
 | shiftClosings | `shift_closures` (Phase 7). |
+
+## Chuẩn bị bản thử nghiệm trên Render Free bằng Docker
+
+- Đã bổ sung Dockerfile PHP 8.2/Apache, Blueprint Free, health check và [hướng dẫn triển khai](RENDER.md). Render phục vụ từ `public/`, dùng Supabase hiện có và VNPay Sandbox.
+- Đã kiểm thử Apache/PHP cục bộ với cấu hình giả cho trang kiosk, quản lý, nhân viên, Gallery, Return URL, cookie Secure và chuyển hướng giữ query. Ba bộ unit test Phase 3–5 đã đạt.
+- Chờ xác nhận build image và nghiệm thu Supabase/VNPay qua HTTPS trên tên miền Render được cấp.

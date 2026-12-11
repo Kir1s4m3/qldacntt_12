@@ -73,7 +73,8 @@ final class ServerSettings
         if (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== '' && $_SERVER['HTTPS'] !== 'off') {
             return true;
         }
-        if (self::isLocalLoopback() && strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https') {
+        if ((self::isLocalLoopback() || getenv('RENDER') === 'true')
+            && strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https') {
             return true;
         }
         return false;
