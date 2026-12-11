@@ -1,5 +1,7 @@
 # PhotoRain · Cài đặt để test trên Windows
 
+Để chạy bản thử nghiệm qua HTTPS trên Render Free bằng Docker, xem [hướng dẫn triển khai Render](docs/RENDER.md).
+
 Bản test dùng chung dự án Supabase và merchant VNPay Sandbox của chủ dự án. Người test cần Git, XAMPP với PHP 8.2 có bật cURL, đường dẫn Git và thông tin cấu hình chủ dự án gửi riêng.
 
 ## 1. Clone và tạo tệp cấu hình

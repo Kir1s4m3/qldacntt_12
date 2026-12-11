@@ -113,3 +113,20 @@ Không sửa trực tiếp hai tệp DOCX trong Phase 4; bổ sung các điểm 
 | workShifts, attendanceRecords | `staff_shifts` và `attendance` (Phase 6). |
 | salaryPolicies, employeeSalaryPolicies, kpiCriteria, policyKpiCriteria, kpiAssessments, payrolls, payrollEntries | `payroll_entries` (Phase 6). |
 | shiftClosings | `shift_closures` (Phase 7). |
+
+## Chuẩn bị bản thử nghiệm trên Render Free bằng Docker
+
+- Đã bổ sung Dockerfile PHP 8.2/Apache, Blueprint Free, health check và [hướng dẫn triển khai](RENDER.md). Render phục vụ từ `public/`, dùng Supabase hiện có và VNPay Sandbox.
+- Đã kiểm thử Apache/PHP cục bộ với cấu hình giả cho trang kiosk, quản lý, nhân viên, Gallery, Return URL, cookie Secure và chuyển hướng giữ query. Ba bộ unit test Phase 3–5 đã đạt.
+- Chờ xác nhận build image và nghiệm thu Supabase/VNPay qua HTTPS trên tên miền Render được cấp.
+
+## Kiểm tra chuyển máy từ Bảo trì sang Sẵn sàng
+
+- Thẻ máy hiển thị lý do PostgreSQL từ chối mở máy theo điều kiện Phase 5. Khi lưu trạng thái thiết bị con, giao diện hướng dẫn bước mở lại phòng.
+- Kiểm thử PGlite gọi cùng RPC với nút Lưu kiểm tra và đọc lại danh sách máy. Thiếu giấy thì máy vẫn ở Bảo trì, đủ điều kiện thì lưu được Sẵn sàng. Bộ kiểm thử HTTP Phase 5 cũng đạt.
+
+## Kiosk · Chọn khung theo ảnh tham chiếu
+
+- Đối chiếu [ảnh máy thực tế](Frame.png), bổ sung ba màn trong bước Khung ảnh gồm chọn kích thước, bố cục và mẫu. Giá lấy từ gói tại cơ sở. Mẫu đánh số thể hiện các vị trí dùng lại cùng ảnh khi số ô lớn hơn số lần chụp.
+- Bản xem trước và PNG dùng chung cách ghép ảnh. Kiosk lưu bố cục và mẫu trong IndexedDB theo lượt để phục hồi sau khi tải lại.
+- Đã chạy kiểm thử trình duyệt cho bản demo và kiosk dùng dịch vụ giả lập, gồm quay lại chọn khung, khôi phục giữa lượt chụp và xuất ảnh ngang.

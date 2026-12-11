@@ -29,6 +29,10 @@ fs.mkdirSync(screenshots, { recursive: true });
         await page.locator('#next-button').click();
         await page.locator('[data-frame="grid"]').click();
         await page.locator('#next-button').click();
+        await page.locator('[data-layout="mosaic"]').click();
+        await page.locator('#next-button').click();
+        await page.locator('[data-template="landscape"]').click();
+        await page.locator('#next-button').click();
         await page.locator('#plus').click();
         assert.match(await page.locator('.price-row.total').innerText(), /120.000/);
         await page.locator('#back-button').click();
@@ -48,6 +52,7 @@ fs.mkdirSync(screenshots, { recursive: true });
         assert.equal(await page.locator('#caption').inputValue(), 'Khoảnh khắc thử nghiệm');
         await page.locator('#next-button').click();
         await page.locator('#finished-photo canvas').waitFor();
+        assert.ok(await page.locator('#finished-photo canvas').evaluate(canvas => canvas.width > canvas.height));
         const photoCount = await page.evaluate(
             () => JSON.parse(sessionStorage.getItem('photorain.gallery')).photos.length
         );

@@ -392,7 +392,9 @@ final class AccessController
                             'p_purchased_at' => ($d = trim((string) ($_POST['purchased_at'] ?? ''))) !== '' ? $d : null,
                             'p_activated_at' => ($a = trim((string) ($_POST['activated_at'] ?? ''))) !== '' ? $a : null,
                         ]);
-                        $message = 'Đã lưu thông tin thiết bị.';
+                        $message = $deviceId !== '' && ($_POST['status'] ?? '') === 'ready'
+                            ? 'Đã lưu thiết bị ở trạng thái Sẵn sàng. Để mở lại phòng đang bảo trì, chọn Sẵn sàng trên thẻ máy chụp rồi nhấn Lưu kiểm tra.'
+                            : 'Đã lưu thông tin thiết bị.';
                     }
                     if ($action === 'record_booth_inspection') {
                         $client->rpc('record_booth_inspection', $token, [
@@ -959,6 +961,11 @@ final class AccessController
         }
         $msg = $error->getMessage();
         foreach ([
+            'branch_unavailable' => 'Cơ sở đang bảo trì hoặc đóng cửa. Chủ cơ sở cần chuyển cơ sở sang Đang hoạt động trước khi mở máy.',
+            'booth_has_blocking_incident' => 'Máy còn phiếu sự cố mức Cao hoặc Nghiêm trọng. Vào Sự cố & bảo trì để xử lý và đóng phiếu trước khi mở máy.',
+            'unhealthy_critical_device' => 'Máy ảnh hoặc máy in của phòng vẫn đang Bảo trì hoặc Hỏng. Sau khi sửa, cập nhật trạng thái thiết bị trong bảng bên dưới rồi lưu kiểm tra máy lần nữa.',
+            'missing_or_retired_critical_device' => 'Phòng cần ít nhất một máy ảnh và một máy in ở trạng thái Sẵn sàng. Kiểm tra cả hai thiết bị đã được gắn đúng phòng.',
+            'booth_supplies_low' => 'Giấy hoặc mực dưới mức tối thiểu ghi trên thẻ máy. Nạp vật tư và nhập lượng thực tế rồi lưu kiểm tra lại.',
             'Shift overlap'=>'Nhân viên đã có ca trùng giờ.',
             'Open attendance'=>'Có ca đã vào nhưng chưa chấm ra.',
             'Outside shift'=>'Chỉ có thể vào ca trong thời gian được phân.',
