@@ -412,6 +412,9 @@ $formatCollectionStatus = static function (array $col): array {
                                 <input type="hidden" name="page" value="equipment">
                                 <input type="hidden" name="booth_id" value="<?= e((string) $b['booth_id']) ?>">
                                 <strong style="font-size:0.85rem;">Kiểm tra &amp; cập nhật trạng thái</strong>
+                                <?php if ($errorMessage !== '' && $action === 'record_booth_inspection' && ($_POST['booth_id'] ?? '') === $b['booth_id']): ?>
+                                    <p class="notice" role="alert"><?= e($errorMessage) ?></p>
+                                <?php endif ?>
                                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
                                     <label class="field">Giấy thực tế <input type="number" min="0" name="paper_remaining" value="<?= $paper ?>"></label>
                                     <label class="field">Mực (%) <input type="number" min="0" max="100" name="ink_remaining_percent" value="<?= $ink ?>"></label>

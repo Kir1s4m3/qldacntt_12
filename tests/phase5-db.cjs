@@ -112,6 +112,21 @@ async function run() {
         ])).res;
         assert.ok(cam.device_id && prn.device_id);
 
+        // Exercise the same inspection RPC and refreshed list used by the equipment form.
+        const inspect = (status, paper) => db.query(
+            'select record_booth_inspection($1,$2,$3,$4,$5,$6)',
+            [branchDemo.id, boothA.id, status, paper, 80, 'Kiểm tra máy']
+        );
+        const savedStatus = async () => {
+            const { booths } = await one('select list_branch_operations_booths($1) as booths', [branchDemo.id]);
+            return booths.find(row => row.booth_id === boothA.id).operational_status;
+        };
+        await inspect('maintenance', 100);
+        await assert.rejects(inspect('ready', 0), /booth_supplies_low/);
+        assert.equal(await savedStatus(), 'maintenance');
+        await inspect('ready', 100);
+        assert.equal(await savedStatus(), 'ready');
+
         // 2. Customer creates order + pays -> captures while an incident happens (customer data MUST NOT be lost!)
         await asUser('service_role');
         const ord1 = (await one('select kiosk_create_order($1,$2,$3,$4::smallint,$5,$6,$7) as res', [tokA, 'classic', 'STRIP_4', 2, 'PR5-001', 'REF5-001', 15])).res;

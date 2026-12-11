@@ -1,4 +1,5 @@
 import { money, escapeHtml as e, toast, initDialogs, drawQr, download } from './shared.js';
+import { drawFrame, layouts, templates } from './kiosk-frame.js';
 import * as idb from './kiosk-idb.js';
 
 const config = JSON.parse(document.querySelector('#app-config').textContent);
@@ -28,6 +29,9 @@ const state = {
     step: 0,
     camera: defaultCameraId(),
     frame: defaultFrameId(),
+    frameStage: 0,
+    layout: 'standard',
+    template: 'stars',
     copies: defaultCopies(),
     paid: false,
     photos: [], // demo mode base64 OR auth mode ObjectURLs / data URLs for preview
@@ -209,21 +213,34 @@ function renderUnavailableScreen() {
     };
 }
 
+function frameOptions() {
+    return { frame: state.frame, layout: state.layout, template: state.template,
+        count: captureCount(), color: state.color, caption: state.caption };
+}
+
+function loadFramePhotos(sources) {
+    return Promise.all(sources.map(async src => {
+        const image = new Image();
+        image.src = src;
+        await image.decode();
+        return image;
+    }));
+}
+
+async function framePreview(canvas) {
+    const options = frameOptions();
+    drawFrame(canvas, options);
+    const sources = state.photos.length ? state.photos : isAuthMode ? [] : Array(options.count).fill(sample);
+    const images = await loadFramePhotos(sources);
+    if (!canvas.isConnected) return;
+    const filter = state.photos.length ? 'none' : currentCamera().filter;
+    const redraw = () => drawFrame(canvas, { ...options, caption: state.caption, images, filter });
+    redraw();
+    content.querySelector('#caption')?.addEventListener('input', redraw);
+}
+
 function preview() {
-    const fallbackSrc = isAuthMode ? '' : sample;
-    const cells = Array.from({ length: captureCount() }, (_, i) => {
-        const src = state.photos[i] || fallbackSrc;
-        if (!src) {
-            return `<div style="background:#eee6e9;aspect-ratio:4/3;border-radius:6px;display:grid;place-items:center;font-size:0.75rem;color:#8e8288;">Chờ ảnh ${i + 1}</div>`;
-        }
-        return `<img src="${src}" style="filter:${state.photos.length ? 'none' : currentCamera().filter}" alt="Ảnh vị trí ${i + 1}" />`;
-    }).join('');
-    return /* HTML */ `<div
-        class="frame-preview ${state.frame === 'grid' ? 'grid' : ''}"
-        style="background:${state.color}"
-    >
-        ${cells}<span class="frame-brand">PHOTO RAIN</span>
-    </div>`;
+    return '<canvas class="print-preview" aria-label="Bản xem trước khung in"></canvas>';
 }
 
 function render() {
@@ -273,6 +290,8 @@ function render() {
         decorateScreen,
         finishScreen,
     ][state.step]();
+    const canvas = content.querySelector('.print-preview');
+    if (canvas) framePreview(canvas).catch(() => toast('Không tải được ảnh xem trước.'));
 }
 
 function cameraScreen() {
@@ -319,42 +338,67 @@ function cameraScreen() {
 }
 
 function frameScreen() {
-    content.innerHTML =
-        heading(
-            '02',
-            'Một chiếc khung cho kỷ niệm.',
-            `Chọn bố cục yêu thích. Mỗi lượt bao gồm ${includedCopies()} bản in.`
-        ) +
-        /* HTML */ `<div class="frame-options">
-            ${config.frames
-                .map(
-                    (frame) =>
-                        /* HTML */ `<button
-                            class="choice-card frame-choice ${frame.id === state.frame ? 'selected' : ''}"
-                            data-frame="${e(frame.id)}"
-                            aria-pressed="${frame.id === state.frame}"
-                        >
-                            <div class="frame-preview ${frame.id === 'grid' ? 'grid' : ''}">
-                                ${Array.from({ length: 4 }, () => /* HTML */ `<img src="${sample}" style="filter:${e(currentCamera().filter)}" alt="Vị trí ảnh minh họa" />`).join('')}<span
-                                    class="frame-brand"
-                                    >PHOTO RAIN</span
-                                >
-                            </div>
-                            <strong>${e(frame.name)}</strong>
-                            <p>${e(frame.description)}</p>
-                            <span class="badge">${money(frame.price)} / lượt</span>
-                        </button>`
-                )
-                .join('')}
-        </div>`;
-    content.querySelectorAll('[data-frame]').forEach(
-        (button) =>
-            (button.onclick = () => {
-                state.frame = button.dataset.frame;
-                state.copies = Math.max(includedCopies(), Math.min(maxCopies(), state.copies));
+    const stage = state.frameStage;
+    const sizeName = frame => ({ strip: 'Khung nhỏ', grid: 'Khung lớn' }[frame.id] || frame.name);
+    const size = currentFrame();
+    const patterns = layouts(state.frame, captureCount());
+    const titles = ['Chọn kích thước khung', 'Chọn bố cục', 'Chọn mẫu khung'];
+    const fields = ['frame', 'layout', 'template'];
+    const field = fields[stage];
+    let choices;
+    if (stage === 0) {
+        choices = config.frames.map(frame => ({ id: frame.id, name: sizeName(frame), note: money(frame.price) + ' / lượt' }));
+    } else if (stage === 1) {
+        choices = patterns.map((pattern, i) => ({
+            id: pattern.id, name: '0' + (i + 1), note: pattern.columns + ' cột · ' + pattern.slots + ' ô ảnh',
+        }));
+    } else {
+        choices = templates;
+    }
+    const description = stage ? e(sizeName(size)) + ' · ' + money(size.price) + ' / lượt'
+        : 'Chọn một kích thước để xem các bố cục ảnh.';
+    content.innerHTML = heading('02', titles[stage], description) +
+        '<div class="frame-options">' + choices.map(choice => {
+            const selected = choice.id === state[field];
+            return `<button type="button" class="choice-card frame-choice ${selected ? 'selected' : ''}"
+                data-${field}="${e(choice.id)}" aria-pressed="${selected}">
+                <span class="choice-check" aria-hidden="true">✓</span>
+                <canvas aria-hidden="true"></canvas><strong>${e(choice.name)}</strong>
+                ${choice.note ? '<small>' + e(choice.note) + '</small>' : ''}</button>`;
+        }).join('') + '</div>';
+    if (stage === 2) {
+        const pattern = patterns.find(item => item.id === state.layout);
+        if (pattern.slots > captureCount()) {
+            content.insertAdjacentHTML('beforeend', `<p class="selection-tip">Lượt chụp gồm ${captureCount()} ảnh. Các ô cùng số dùng chung một ảnh.</p>`);
+        }
+        const index = templates.findIndex(item => item.id === state.template);
+        content.insertAdjacentHTML('beforeend', `<div class="template-pager">
+            <button class="button button-outline" aria-label="Mẫu trước" data-offset="-1">‹</button>
+            <span>${index + 1} / ${templates.length}</span>
+            <button class="button button-outline" aria-label="Mẫu sau" data-offset="1">›</button></div>`);
+        content.querySelectorAll('[data-offset]').forEach(button => {
+            button.onclick = () => {
+                state.template = templates[(index + Number(button.dataset.offset) + templates.length) % templates.length].id;
                 render();
-            })
-    );
+                content.querySelector(`[data-offset="${button.dataset.offset}"]`).focus();
+            };
+        });
+    }
+    content.querySelectorAll('[data-' + field + ']').forEach(button => {
+        const id = button.dataset[field];
+        drawFrame(button.querySelector('canvas'), { ...frameOptions(), [field]: id,
+            ...(stage === 0 ? {layout: 'standard'} : {}), template: stage === 2 ? id : 'classic',
+            mode: ['size', 'layout', 'sample'][stage], caption: '' });
+        button.onclick = () => {
+            if (stage === 0 && id !== state.frame) {
+                state.layout = 'standard';
+                state.template = 'stars';
+            }
+            state[field] = id;
+            state.copies = Math.max(includedCopies(), Math.min(maxCopies(), state.copies));
+            render();
+        };
+    });
 }
 
 function copiesScreen() {
@@ -505,6 +549,8 @@ async function persistLocalSessionMeta(stepOverride = state.step, backgroundReco
             order_code: state.order?.order_code || state.order?.code || '',
             camera: state.camera,
             frame: state.frame,
+            layout: state.layout,
+            template: state.template,
             copies: state.copies,
             color: state.color,
             caption: state.caption,
@@ -1157,7 +1203,7 @@ function decorateScreen() {
                         value="${e(state.caption)}"
                         placeholder="Một lời nhắn nhỏ…"
                 /></label>
-                <p class="muted">Tối đa 48 ký tự. Cả 4 ảnh sẽ được ghép vào khung đã chọn.</p>
+                <p class="muted">Tối đa 48 ký tự. Cả ${captureCount()} ảnh sẽ được ghép vào khung đã chọn.</p>
             </div>
         </div>`;
     content.querySelectorAll('[data-color]').forEach(
@@ -1176,32 +1222,9 @@ function decorateScreen() {
 
 async function makeStrip() {
     const canvas = document.createElement('canvas');
-    const grid = state.frame === 'grid';
-    canvas.width = grid ? 920 : 480;
-    canvas.height = grid ? 830 : 1500;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = state.color;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    for (let index = 0; index < captureCount(); index++) {
-        const img = new Image();
-        img.src = state.photos[index];
-        await img.decode();
-        const width = grid ? 420 : 432;
-        const height = grid ? 315 : 324;
-        ctx.drawImage(
-            img,
-            grid ? 28 + (index % 2) * 444 : 24,
-            grid ? 28 + Math.floor(index / 2) * 339 : 24 + index * 348,
-            width,
-            height
-        );
-    }
-    ctx.fillStyle = '#3e2830';
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 25px Arial';
-    ctx.fillText('PHOTO RAIN', canvas.width / 2, canvas.height - 55);
-    ctx.font = '16px Arial';
-    ctx.fillText(state.caption, canvas.width / 2, canvas.height - 25, canvas.width - 35);
+    const images = await loadFramePhotos(state.photos);
+    if (images.length !== captureCount()) throw new Error('Thiếu ảnh chụp để ghép khung.');
+    drawFrame(canvas, { ...frameOptions(), images });
     return canvas;
 }
 
@@ -1589,6 +1612,9 @@ function resetKioskSession() {
         step: 0,
         camera: defaultCameraId(),
         frame: defaultFrameId(),
+        frameStage: 0,
+        layout: 'standard',
+        template: 'stars',
         copies: defaultCopies(),
         paid: false,
         photos: [],
@@ -1703,6 +1729,8 @@ async function boot() {
             localBlobs = await idb.getSessionBlobs(state.sessionCode);
         } catch {}
 
+        state.layout = localMeta?.layout || 'standard';
+        state.template = localMeta?.template || 'classic';
         state.color = localMeta?.color || active.frame_color || '#ffffff';
         state.caption = localMeta?.caption || active.caption || 'a little moment, a lot of joy.';
 
@@ -1751,6 +1779,8 @@ async function boot() {
                         state.camera = order.filter_code || pendingFg.camera || defaultCameraId();
                         state.frame = order.frame_code || pendingFg.frame || defaultFrameId();
                         state.copies = Number(order.print_copies || pendingFg.copies || defaultCopies());
+                        state.layout = pendingFg.layout || 'standard';
+                        state.template = pendingFg.template || 'classic';
                         state.color = pendingFg.color || prog.frame_color || '#ffffff';
                         state.caption = pendingFg.caption || prog.caption || '';
                         state.sync = prog;
@@ -1780,6 +1810,11 @@ async function boot() {
 }
 
 back.onclick = () => {
+    if (state.step === 1 && state.frameStage > 0) {
+        state.frameStage--;
+        render();
+        return;
+    }
     if (state.step > 0 && state.step < 4 && !state.busy) {
         if (state.step === 3 && state.paymentState !== 'paid') {
             stopTimers();
@@ -1795,6 +1830,11 @@ back.onclick = () => {
 };
 next.onclick = () => {
     if (state.step === 3 || state.step === 4 || state.busy) return;
+    if (state.step === 1 && state.frameStage < 2) {
+        state.frameStage++;
+        render();
+        return;
+    }
     if (isAuthMode && state.step === 2) {
         createServerOrder();
         return;

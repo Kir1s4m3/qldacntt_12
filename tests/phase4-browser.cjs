@@ -87,6 +87,10 @@ async function run() {
         await page.locator('#next-button').click();
         await page.locator('[data-frame="strip"]').click();
         await page.locator('#next-button').click();
+        await page.locator('[data-layout="standard"]').click();
+        await page.locator('#next-button').click();
+        await page.locator('[data-template="landscape"]').click();
+        await page.locator('#next-button').click();
         await page.locator('#next-button').click();
         await page.locator('#payment-qr svg').waitFor();
 
@@ -129,6 +133,8 @@ async function run() {
         }, { timeout: 10000 });
         await page.locator('#start-capture').click();
         await page.locator('#caption').waitFor({ timeout: 15000 });
+        assert.ok(await page.locator('.print-preview').evaluate(canvas => canvas.width > canvas.height),
+            'Selected landscape template survives a reload during capture');
         await page.locator('#caption').fill('Phase 4 Browser Test');
         await page.locator('[data-color="#f2d8df"]').click();
 
@@ -170,6 +176,10 @@ async function run() {
         await page.locator('[data-camera="classic"]').waitFor();
         await page.locator('#next-button').click();
         await page.locator('[data-frame="strip"]').click();
+        await page.locator('#next-button').click();
+        await page.locator('[data-layout="standard"]').click();
+        await page.locator('#next-button').click();
+        await page.locator('[data-template="landscape"]').click();
         await page.locator('#next-button').click();
         await page.locator('#next-button').click();
         await page.locator('#payment-qr svg').waitFor();

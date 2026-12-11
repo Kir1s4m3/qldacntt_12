@@ -72,6 +72,16 @@ async function run() {
             await page.locator('#next-button').click();
             await page.locator('[data-frame="grid"]').click();
             await page.locator('#next-button').click();
+            await page.locator('[data-layout="mosaic"]').click();
+            await page.locator('#next-button').click();
+            await page.locator('[data-template="landscape"]').click();
+            await page.getByRole('button', { name: 'Mẫu sau' }).click();
+            assert.equal(await page.locator('[data-template="stars"]').getAttribute('aria-pressed'), 'true');
+            await page.locator('#back-button').click();
+            assert.equal(await page.locator('[data-layout="mosaic"]').getAttribute('aria-pressed'), 'true');
+            await page.locator('#next-button').click();
+            assert.equal(await page.locator('[data-template="stars"]').getAttribute('aria-pressed'), 'true');
+            await page.locator('#next-button').click();
             await page.locator('#next-button').click();
 
             await page.locator('#payment-qr svg').waitFor();

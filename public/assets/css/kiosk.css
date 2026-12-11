@@ -204,50 +204,47 @@
 }
 .frame-options {
     display: flex;
+    flex-wrap: wrap;
     justify-content: center;
-    gap: 30px;
+    gap: clamp(12px, 3vw, 32px);
 }
 .frame-choice {
-    width: 300px;
+    width: clamp(150px, 23vw, 260px);
+    padding: 26px 16px 18px;
     text-align: center;
-    padding: 25px;
 }
-.frame-choice strong {
+.frame-choice canvas {
     display: block;
-    margin-top: 15px;
-}
-.frame-choice p {
-    font-size: 0.8rem;
-    margin: 5px 0;
-}
-.frame-preview {
-    width: 120px;
-    padding: 9px;
-    display: grid;
-    gap: 5px;
-    background: #fff;
-    box-shadow: 0 6px 20px #32212c14;
-    margin: 0 auto;
-    border: 1px solid var(--line);
-}
-.frame-preview.grid {
-    width: 195px;
-    grid-template-columns: 1fr 1fr;
-}
-.frame-preview img {
     width: 100%;
-    height: 48px;
-    object-fit: cover;
+    height: clamp(140px, 22vw, 230px);
+    object-fit: contain;
+    margin-bottom: 16px;
 }
-.frame-preview.grid img {
-    height: 90px;
+.frame-choice strong, .frame-choice small {
+    display: block;
 }
-.frame-brand {
-    grid-column: 1/-1;
-    font-size: 9px;
-    text-align: center;
-    padding: 6px 0;
-    letter-spacing: 1.5px;
+.frame-choice small {
+    margin-top: 5px;
+    color: var(--muted);
+}
+.template-pager {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 14px;
+    margin-top: 16px;
+}
+.template-pager .button {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 1.25rem;
+}
+.print-preview {
+    max-width: 100%;
+    max-height: 310px;
+    width: auto;
+    height: auto;
+    box-shadow: 0 5px 18px #32212c20;
 }
 .split-step {
     display: grid;
@@ -267,13 +264,10 @@
     background-image: radial-gradient(#d0c1c7 0.8px, transparent 0.8px);
     background-size: 14px 14px;
 }
-.preview-stage .frame-preview {
-    transform: rotate(-5deg);
-    width: 140px;
-}
-.preview-stage .frame-preview.grid {
-    width: 215px;
-}
+    .frame-choice {
+        width: min(44%, 200px);
+        padding: 16px 10px;
+    }
 .copy-controls {
     display: flex;
     align-items: center;
@@ -650,12 +644,6 @@
     .preview-stage {
         min-height: 220px;
         padding: 20px;
-    }
-    .preview-stage .frame-preview {
-        width: 100px;
-    }
-    .preview-stage .frame-preview.grid {
-        width: 170px;
     }
     .kiosk-controls .button {
         min-width: 120px;
