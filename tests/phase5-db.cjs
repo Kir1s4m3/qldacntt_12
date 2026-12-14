@@ -50,6 +50,7 @@ async function run() {
         await db.exec(readSql('migrations/004_phase5_operations.sql'));
         await db.exec(readSql('migrations/005_phase5_hardening.sql'));
 
+        await db.exec(readSql('migrations/010_simulated_printing.sql'));
         const ownerId = '00000000-0000-4000-8000-000000000030';
         const managerId = '00000000-0000-4000-8000-000000000031';
         const staffId = '00000000-0000-4000-8000-000000000032';
@@ -147,54 +148,76 @@ async function run() {
         assert.equal(cConflict.ok, false);
         assert.equal(cConflict.error, 'slot_upload_conflict');
 
+        const finalize = async () => (await one('select kiosk_finalize_session($1,$2,$3,$4,$5,$6,$7) as res',
+            [tokA, sess1, '#ffffff', 'Phase 5', sha256('g'.repeat(64)), true, false])).res;
+        assert.equal((await finalize()).print_job, null);
+        await db.exec('reset role');
+        await db.query('update booths set ink_percent_per_copy=1 where id=$1', [boothA.id]);
+        await asUser('service_role');
         // Upload all 5 valid slots for sess1
         for (const slot of ['shot_1', 'shot_2', 'shot_3', 'shot_4', 'final']) {
             const h = slot === 'shot_1' ? hashA : sha256(slot);
             assert.equal((await one('select kiosk_confirm_media_upload($1,$2,$3,$4,$5,$6) as res', [tokA, sess1, slot, 'image/png', 2048, h])).res.ok, true);
         }
-        const fin1 = (await one('select kiosk_finalize_session($1,$2,$3,$4,$5,$6,$7) as res', [tokA, sess1, '#ffffff', 'Phase 5', sha256('g'.repeat(64)), true, false])).res;
-        assert.equal(fin1.complete, true);
-        assert.equal(fin1.print_job.status, 'queued');
-
-        // Verify payment/finalize did NOT deduct booth paper_remaining (still 100!)
+        // A faulty printer must not block photo delivery. Roll back to test the success case too.
+        await db.exec('reset role; begin');
+        await db.query("update booth_devices set status='faulty' where id=$1", [prn.device_id]);
+        await asUser('service_role');
+        const faulty = await finalize();
+        assert.equal(faulty.link_issued, true);
+        assert.equal(faulty.print_job.status, 'failed');
         await db.exec('reset role');
-        assert.equal((await one('select paper_remaining from public.booths where id=$1', [boothA.id])).paper_remaining, 100);
-
-        // 3. Print job confirmation & idempotent paper deduction + reprint
-        await asUser('authenticated', staffId);
+        assert.equal((await one('select paper_remaining from booths where id=$1', [boothA.id])).paper_remaining, 100);
+        await db.exec('rollback');
+        await asUser('service_role');
+        const fin1 = await finalize();
+        assert.equal(fin1.complete, true);
+        assert.equal(fin1.print_job.status, 'printed');
+        assert.equal(fin1.print_job.simulated, true);
+        assert.equal((await finalize()).print_job.printed_copies, 2);
+        const inventory = async () => {
+            await db.exec('reset role');
+            const row = await one('select paper_remaining, ink_remaining_percent from booths where id=$1', [boothA.id]);
+            await asUser('authenticated', staffId);
+            return [row.paper_remaining, row.ink_remaining_percent];
+        };
+        assert.deepEqual(await inventory(), [98,78]);
         const jobs = (await one('select list_branch_print_jobs($1) as res', [branchDemo.id])).res;
         assert.equal(jobs.length, 1);
+        assert.equal(jobs[0].simulated, true);
         const pjId = jobs[0].id;
-        // Upload 1..4 & final slots for sess1 so print/reprint checks have a stored final photo.
-        const pjConf = (await one('select confirm_print_job_result($1,$2,$3,$4,$5,$6) as res', [branchDemo.id, pjId, 'partial', 1, 1, 'In 1 bản đạt, bản 2 hết giấy'])).res;
-        assert.equal(pjConf.ok, true);
-        assert.equal(pjConf.status, 'partial');
-        assert.equal(pjConf.idempotent, false);
-        assert.equal(pjConf.paper_remaining, 98); // 100 - (1 + 1) = 98
-
-        // Full 'printed' confirmation with < requested_copies must fail; changing result after confirmed fails!
-        await assert.rejects(
-            db.query('select confirm_print_job_result($1,$2,$3,$4,$5,$6)', [branchDemo.id, pjId, 'printed', 2, 0, 'Đổi sang in đủ']),
-            /print_job_already_confirmed/
-        );
-
-        // Exact-same retry confirm MUST NOT deduct paper twice!
-        const pjRetry = (await one('select confirm_print_job_result($1,$2,$3,$4,$5,$6) as res', [branchDemo.id, pjId, 'partial', 1, 1, 'Retry'])).res;
-        assert.equal(pjRetry.idempotent, true);
-        assert.equal(pjRetry.paper_remaining, 98);
-
-        const reprint = (await one('select create_reprint_job($1,$2,$3,$4) as res', [branchDemo.id, jobs[0].session_id, 1, 'In bù 1 tờ'])).res;
-        assert.equal(reprint.ok, true);
-
-        // Full printed cannot be confirmed when printed < requested on the new reprint job
-        await assert.rejects(
-            db.query('select confirm_print_job_result($1,$2,$3,$4,$5,$6)', [branchDemo.id, reprint.print_job_id, 'printed', 0, 1, '']),
-            /use partial or failed/
-        );
-        // Valid failed confirmation requires printed_copies=0 & error_description
-        const pjFail = (await one('select confirm_print_job_result($1,$2,$3,$4,$5,$6) as res', [branchDemo.id, reprint.print_job_id, 'failed', 0, 1, 'Hết cuộn giấy'])).res;
-        assert.equal(pjFail.status, 'failed');
-        assert.equal(pjFail.paper_remaining, 97);
+        const report = async (id, good, waste, reason) => (await one(
+            'select report_print_issue($1,$2,$3,$4,$5) as res', [branchDemo.id,id,good,waste,reason])).res;
+        const reprint = async (key, note='In bù') => (await one(
+            'select request_reprint($1,$2,$3,$4,$5) as res',[branchDemo.id,jobs[0].session_id,1,note,key.repeat(32)])).res;
+        await asUser('authenticated', otherOwnerId);
+        await assert.rejects(report(pjId,1,0,'Thiếu'), {code:'42501'});
+        await assert.rejects(reprint('a'), {code:'42501'});
+        await asUser('authenticated', staffId);
+        await assert.rejects(report(pjId,1,2,'Sai'), /invalid_print_issue/);
+        await assert.rejects(report(pjId,1,0,' '), /invalid_print_issue/);
+        await assert.rejects(reprint('a',''), /invalid_reprint/);
+        assert.equal((await report(pjId,1,0,'Thiếu một bản')).status,'partial');
+        assert.equal((await report(pjId,1,0,'Thiếu một bản')).idempotent,true);
+        await assert.rejects(report(pjId,0,0,'Khác'), /print_issue_locked/);
+        await asUser('service_role');
+        assert.equal((await finalize()).print_job.status,'partial');
+        assert.deepEqual(await inventory(), [99,79]);
+        const replacement = await reprint('a');
+        assert.equal(replacement.status,'printed');
+        assert.equal((await reprint('a')).print_job_id,replacement.print_job_id);
+        assert.deepEqual(await inventory(), [98,78]);
+        assert.equal((await report(replacement.print_job_id,0,1,'Hỏng giấy')).status,'failed');
+        assert.deepEqual(await inventory(), [98,78]);
+        await db.exec('reset role; begin');
+        await db.query('update booths set paper_remaining=0 where id=$1', [boothA.id]);
+        await asUser('authenticated', staffId);
+        assert.equal((await reprint('b')).status,'failed');
+        assert.deepEqual(await inventory(), [0,78]);
+        await db.exec('rollback');
+        await asUser('authenticated', staffId);
+        assert.equal((await reprint('c')).status,'printed');
+        assert.deepEqual(await inventory(), [97,77]);
 
         // 4. UC04 Incident lifecycle + new-order block while paused + customer data preservation
         const incOpen = (await one('select open_booth_incident($1,$2,$3,$4,$5,$6,$7) as res', [
@@ -266,7 +289,7 @@ async function run() {
         await db.exec('reset role');
         const lateSessId = (await one("select id from public.photo_sessions where code = $1", [ipnLate.session_code])).id;
         await asUser('authenticated', staffId);
-        await assert.rejects(db.query('select create_reprint_job($1,$2,$3,$4)', [branchDemo.id, lateSessId, 1, 'Chưa chụp']), /Valid stored final photo/);
+        await assert.rejects(db.query('select request_reprint($1,$2,$3,$4,$5)', [branchDemo.id, lateSessId, 1, 'Chưa chụp','d'.repeat(32)]), /Valid stored final photo/);
         await asUser('authenticated', techId);
         await one('select upsert_booth_device($1,$2,$3,$4,$5,$6,$7,$8,$9)', [branchDemo.id, prn2.device_id, boothA.id, 'PRN-02', 'DNP', 'printer', null, 'ready', 'OK']);
         // Cancel late session so booth becomes idle for subsequent tests if needed

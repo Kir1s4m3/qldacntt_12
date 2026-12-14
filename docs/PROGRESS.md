@@ -150,3 +150,18 @@ Không sửa trực tiếp hai tệp DOCX trong Phase 4; bổ sung các điểm 
 - Kiểm thử Edge giả lập hai kích thước, vị trí 5 ô và quy trình chụp. PGlite xác nhận đơn khung lớn có 6 tệp gồm 5 ảnh lẻ và ảnh ghép, cài đặt mới bằng một tệp thành công. Chưa cập nhật Supabase thật.
 
 - Màn “Chọn 1 frame” ẩn tên dưới mẫu, giữ hướng dẫn số ảnh, giá khung và nhãn cho trình đọc màn hình. Khung lớn 3×3 chỉ còn hai mẫu dọc. Mẫu ngang 1 lớn + 4 nhỏ vẫn có ở 2×2. Đã kiểm tra chuyển mẫu và quay lại trên Edge với dịch vụ giả lập.
+
+## Phase 5 · Phòng & máy chụp
+
+- Căn nút Lọc máy và Lọc thiết bị với các ô cùng hàng. Kiểm thử Edge xác nhận các ô và nút cao bằng nhau, thẳng hàng ở 1440 px và xếp dọc cùng chiều rộng ở 390 px.
+
+## Phase 5 · Lệnh in ảnh
+
+- Căn phải nút xác nhận và in lại, rút gọn tiêu đề cột. Ô số tờ đạt và hỏng bo oval, nền xanh lá và đỏ nhạt. Chọn trạng thái cạnh nút xác nhận ở dòng chưa đối chiếu. Giữ nguyên xử lý lệnh in và vật tư.
+- Kiểm tra bảng in với dữ liệu mô phỏng tại 1440, 1024 và 390 px trên Edge, không gửi lệnh in thật.
+
+## Phase 5 · Mô phỏng in tự động và xử lý ngoại lệ
+
+- Migration 010 thay bước xác nhận từng lệnh. Đơn đã thanh toán và lưu đủ ảnh được mô phỏng in tự động khi hoàn tất lượt. Máy lỗi hoặc thiếu vật tư không chặn cấp QR. Giữ nguyên lịch sử cũ khi nâng cấp.
+- Trang đơn hàng hiển thị lịch sử in, nút Báo lỗi và In lại. Các biểu mẫu chỉ mở khi cần. Báo lỗi lưu người báo và lý do, hoàn định mức cho bản chưa in, vẫn tính tờ hỏng. In lại có mã chống gửi trùng.
+- Đã thử PGlite, cài mới bằng database/install.sql, Edge giả lập thanh toán, phục hồi QR, báo lỗi và in lại ở giao diện quản lý. Không chạy migration trên Supabase thật. Chưa tích hợp máy in vật lý.

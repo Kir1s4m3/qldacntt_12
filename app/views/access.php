@@ -127,7 +127,7 @@ $statusLabels = [
     'in_progress' => ['warning', 'Đang xử lý'],
     'escalated' => ['danger', 'Cần quản lý hỗ trợ'],
     'resolved' => ['success', 'Đã xử lý'],
-    'queued' => ['warning', 'Chờ xác nhận in'],
+    'queued' => ['warning', 'Đang chờ in'],
     'printed' => ['success', 'Đã in'],
     'partial' => ['warning', 'In thiếu'],
     'pending_payment' => ['warning', 'Chờ thanh toán'],
@@ -357,7 +357,7 @@ $formatCollectionStatus = static function (array $col): array {
             <?php endif ?>
 
             <div class="panel" style="padding:1.25rem 1.5rem;">
-                <form method="get" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;">
+                <form method="get" class="equipment-filters">
                     <input type="hidden" name="branch" value="<?= e($site) ?>">
                     <input type="hidden" name="page" value="equipment">
                     <label class="field">Tìm phòng / concept <input name="bq" value="<?= e((string) ($_GET['bq'] ?? '')) ?>" placeholder="K02, Classic..."></label>
@@ -500,17 +500,17 @@ $formatCollectionStatus = static function (array $col): array {
 
             <div class="panel">
                 <div class="panel-heading"><h2>Danh sách thiết bị theo phòng</h2></div>
-                <form method="get" style="display:flex;gap:8px;flex-wrap:wrap;padding:0 1.25rem 1rem;">
+                <form method="get" class="equipment-filters" style="padding:0 1.25rem 1rem;">
                     <input type="hidden" name="branch" value="<?= e($site) ?>">
                     <input type="hidden" name="page" value="equipment">
-                    <select name="dtype">
+                    <select class="control" name="dtype" aria-label="Loại thiết bị">
                         <option value="">Mọi loại thiết bị</option>
                         <option value="camera" <?= ($_GET['dtype'] ?? '') === 'camera' ? 'selected' : '' ?>>Máy ảnh (Camera)</option>
                         <option value="printer" <?= ($_GET['dtype'] ?? '') === 'printer' ? 'selected' : '' ?>>Máy in (Printer)</option>
                         <option value="lighting" <?= ($_GET['dtype'] ?? '') === 'lighting' ? 'selected' : '' ?>>Đèn</option>
                         <option value="screen" <?= ($_GET['dtype'] ?? '') === 'screen' ? 'selected' : '' ?>>Màn hình</option>
                     </select>
-                    <select name="dstatus">
+                    <select class="control" name="dstatus" aria-label="Trạng thái thiết bị">
                         <option value="">Mọi trạng thái</option>
                         <option value="ready" <?= ($_GET['dstatus'] ?? '') === 'ready' ? 'selected' : '' ?>>Sẵn sàng</option>
                         <option value="maintenance" <?= ($_GET['dstatus'] ?? '') === 'maintenance' ? 'selected' : '' ?>>Bảo trì</option>
@@ -1295,66 +1295,7 @@ $formatCollectionStatus = static function (array $col): array {
         <?php endif ?>
 
         <?php if ($page === 'orders' && $canOps): ?>
-            <div class="page-heading">
-                <div>
-                    <span class="eyebrow">ĐƠN HÀNG, VNPAY SANDBOX &amp; LỆNH IN</span>
-                    <h1>Theo dõi đơn dịch vụ, lượt chụp &amp; xác nhận in</h1>
-                    <p>Thanh toán thành công chỉ tạo yêu cầu in chờ xác nhận. Vật tư giấy trên máy chỉ trừ một lần khi xác nhận kết quả in thực tế.</p>
-                </div>
-            </div>
-
-            <div class="panel">
-                <div class="panel-heading"><h2>Lệnh in ảnh (Print Jobs)</h2></div>
-                <div class="table-scroll">
-                    <table>
-                        <thead><tr><th>Đơn / Lượt</th><th>Máy chụp</th><th>Loại &amp; Trạng thái</th><th>Số bản</th><th>Xác nhận thực tế / In lại</th></tr></thead>
-                        <tbody>
-                            <?php if (!$printJobs): ?>
-                                <tr><td colspan="5" class="muted">Chưa có lệnh in nào tại cơ sở.</td></tr>
-                            <?php else: foreach ($printJobs as $pj):
-                                [$pBadge, $pText] = $statusLabels[$pj['status'] ?? 'queued'] ?? ['neutral', $pj['status']];
-                            ?>
-                                <tr>
-                                    <td><strong><?= e((string) $pj['order_code']) ?></strong><small><?= e((string) $pj['session_code']) ?></small></td>
-                                    <td><?= e((string) $pj['booth_name']) ?></td>
-                                    <td><code><?= e((string) $pj['kind']) ?></code> <span class="badge <?= e($pBadge) ?>"><?= e($pText) ?></span></td>
-                                    <td>Yêu cầu: <?= (int) $pj['requested_copies'] ?> · Đã in: <?= (int) $pj['printed_copies'] ?> · Hỏng: <?= (int) $pj['wasted_copies'] ?></td>
-                                    <td>
-                                        <?php if (empty($pj['supplies_deducted'])): ?>
-                                            <form method="post" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                                                <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
-                                                <input type="hidden" name="branch" value="<?= e($site) ?>">
-                                                <input type="hidden" name="page" value="orders">
-                                                <input type="hidden" name="print_job_id" value="<?= e((string) $pj['id']) ?>">
-                                                <select name="status">
-                                                    <option value="printed">Đã in xong</option>
-                                                    <option value="partial">In thiếu (một phần)</option>
-                                                    <option value="failed">Lỗi in</option>
-                                                </select>
-                                                <input type="number" min="0" max="<?= (int) $pj['requested_copies'] ?>" name="printed_copies" value="<?= (int) $pj['requested_copies'] ?>" style="width:60px;" title="Số bản đạt">
-                                                <input type="number" min="0" name="wasted_copies" value="0" style="width:60px;" title="Số tờ hỏng">
-                                                <input name="error_description" placeholder="Ghi chú in..." style="width:120px;">
-                                                <button class="button button-primary button-small" name="action" value="confirm_print_job">Xác nhận in</button>
-                                            </form>
-                                        <?php else: ?>
-                                            <small>Đã đối chiếu bởi <?= e((string) ($pj['confirmed_by_email'] ?? '-')) ?></small>
-                                            <form method="post" style="display:inline-flex;gap:6px;margin-top:4px;">
-                                                <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
-                                                <input type="hidden" name="branch" value="<?= e($site) ?>">
-                                                <input type="hidden" name="page" value="orders">
-                                                <input type="hidden" name="session_id" value="<?= e((string) $pj['session_id']) ?>">
-                                                <input type="number" min="1" max="8" name="copies" value="1" style="width:55px;">
-                                                <input name="note" placeholder="Lý do in lại" style="width:110px;">
-                                                <button class="button button-outline button-small" name="action" value="create_reprint_job">In lại</button>
-                                            </form>
-                                        <?php endif ?>
-                                    </td>
-                                </tr>
-                            <?php endforeach; endif ?>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+            <?php require __DIR__ . '/partials/print-jobs.php'; ?>
 
             <div class="panel">
                 <div class="panel-heading"><h2>Đơn dịch vụ gần nhất</h2></div>

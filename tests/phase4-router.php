@@ -531,9 +531,9 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
 
                     if (!empty($p['p_queue_print']) && !isset($state['prints'][$sessCode])) {
                         $state['prints'][$sessCode] = [
-                            'status' => 'queued',
+                            'status' => 'printed', 'simulated' => true,
                             'requested_copies' => $ord['print_copies'],
-                            'note' => 'Đã ghi nhận yêu cầu in (' . $ord['print_copies'] . ' bản) · chờ máy in vật lý',
+                            'note' => 'Đã mô phỏng in tự động.',
                         ];
                     }
 

@@ -365,6 +365,93 @@ td small {
 td strong {
     font-weight: 600;
 }
+.print-jobs :is(th, td) {
+    padding-inline: 12px;
+}
+.print-jobs td:not(:last-child) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-width: 82px;
+}
+.print-jobs td:first-child {
+    min-width: 154px;
+}
+.print-jobs th:last-child {
+    text-align: right;
+}
+.print-jobs .print-error {
+    max-width: 32ch;
+    color: var(--danger);
+}
+.print-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+.print-actions .button {
+    min-width: 84px;
+    border-radius: 11px;
+}
+.print-actions .button-outline {
+    color: var(--brand);
+    border-color: #dfb8c2;
+}
+.print-counts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+}
+.print-dialog .field input[type=number] {
+    min-width: 0;
+    border-radius: 999px;
+    text-align: center;
+    font-weight: 650;
+}
+.print-dialog [name=printed_copies] {
+    background: #e2f7e9;
+    border-color: #83cda1;
+    color: #14663a;
+}
+.print-dialog [name=wasted_copies] {
+    background: #ffeded;
+    border-color: #f1aaaa;
+    color: #a72d35;
+}
+.print-dialog .muted {
+    font-size: .9rem;
+}
+@media (max-width: 480px) {
+    .print-dialog .dialog-body {
+        padding: 20px;
+    }
+    .print-dialog .button {
+        padding: 10px 14px;
+    }
+}
+@media (max-width: 760px) {
+    .print-jobs, .print-jobs tbody {
+        display: block;
+    }
+    .print-jobs thead {
+        display: none;
+    }
+    .print-jobs tbody tr {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 8px;
+        padding: 16px 12px;
+        border-top: 1px solid var(--line);
+    }
+    .print-jobs tbody td {
+        border: 0;
+        padding: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    .print-jobs td:nth-child(n+3) {
+        grid-column: 1 / -1;
+    }
+}
 .row-actions {
     display: flex;
     gap: 8px;
@@ -463,6 +550,22 @@ td strong {
     font-size: 0.72rem;
     color: var(--muted);
     margin-top: 4px;
+}
+.equipment-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 280px) minmax(0, 200px) max-content;
+    align-items: end;
+    gap: 12px;
+}
+.equipment-filters .field {
+    margin: 0;
+    min-width: 0;
+}
+.equipment-filters :is(input, select, .button) {
+    min-width: 0;
+    height: 46px;
+    min-height: 46px;
+    padding-block: 0;
 }
 .equipment-grid {
     display: grid;
@@ -714,6 +817,9 @@ td strong {
     }
 }
 @media (max-width: 650px) {
+    .equipment-filters {
+        grid-template-columns: minmax(0, 1fr);
+    }
     .admin-main {
         padding: 18px 15px;
     }

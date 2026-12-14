@@ -263,7 +263,6 @@ final class PhotoSyncController
         }
         $frameColor = trim((string) ($body['frame_color'] ?? '#ffffff'));
         $caption = (string) ($body['caption'] ?? '');
-        $queuePrint = array_key_exists('queue_print', $body) ? (bool) $body['queue_print'] : true;
         $recoverLostQr = !empty($body['recover_lost_qr']);
 
         $downloadToken = KioskAuth::generateToken();
@@ -278,7 +277,7 @@ final class PhotoSyncController
                 'p_frame_color' => $frameColor,
                 'p_caption' => $caption,
                 'p_download_token_hash' => $downloadTokenHash,
-                'p_queue_print' => $queuePrint,
+                'p_queue_print' => true,
                 'p_recover_lost_qr' => $recoverLostQr,
             ]);
             if (empty($res['ok'])) {

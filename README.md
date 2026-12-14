@@ -12,7 +12,13 @@ Với dự án Supabase mới, chỉ cần chạy **[database/install.sql](datab
 
 Bản cài tạo cơ sở mẫu DEMO và máy K02. Tài khoản quản trị và thông tin kết nối riêng cần được cấu hình riêng cho dự án.
 
-Nếu cơ sở dữ liệu đã có PhotoRain, chỉ áp dụng các tệp còn thiếu trong [database/migrations](database/migrations/) theo thứ tự số. Ví dụ, nếu đã chạy đến 008 thì chỉ chạy [009_large_frame_shots.sql](database/migrations/009_large_frame_shots.sql) để khung lớn chụp 5 ảnh.
+Nếu cơ sở dữ liệu đã có PhotoRain, chỉ áp dụng các tệp còn thiếu trong [database/migrations](database/migrations/) theo thứ tự số. Nếu đã chạy đến 009, chỉ cần chạy [010_simulated_printing.sql](database/migrations/010_simulated_printing.sql) để bật mô phỏng in tự động.
+
+### In ảnh tự động trong môi trường thử nghiệm
+
+Sau khi thanh toán và lưu đủ ảnh, kiosk tự mô phỏng in. Không có lệnh gửi ra máy in vật lý. Dữ liệu vật tư của máy trong Supabase **sẽ thay đổi** theo số bản và định mức. Mực tính theo phần trăm, làm tròn theo lệnh. Định mức mực bằng 0 thì chỉ trừ giấy. Bản demo chạy riêng trên trình duyệt không cập nhật kho máy chủ.
+
+Trong **Đơn, thanh toán & in**, chỉ dùng **Báo lỗi** khi kết quả khác với số bản yêu cầu. Nhập số bản đạt, số tờ hỏng và nguyên nhân. Ví dụ, nếu yêu cầu 3 bản, nhận 1 bản đạt và 1 tờ hỏng thì hệ thống tính vật tư cho 2 bản. Khi đã xử lý sự cố, chọn **In lại**, nhập số bản cần bù và lý do. Mỗi lệnh in lại thành công tiêu hao vật tư riêng.
 
 Khi thêm migration, người bảo trì chạy `C:\xampp\php\php.exe scripts/build-install.php` từ thư mục gốc rồi đưa cả migration mới và `database/install.sql` lên GitHub.
 

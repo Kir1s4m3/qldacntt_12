@@ -1,5 +1,5 @@
 // Playwright E2E for Phase 5 Admin/Staff operations: equipment/booths, UC04 incidents,
-// inventory warehouse movements, print confirmation, private Media upload, role guards & 390px responsive.
+// inventory warehouse movements, print issues and reprints, private Media upload, role guards & 390px responsive.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
@@ -66,12 +66,81 @@ async function run() {
 
         // Equipment page: add booth & verify card + supply meters
         await page.locator('a.nav-item', { hasText: 'Phòng & máy chụp' }).click();
+        for (const width of [390, 1440]) {
+            await page.setViewportSize({ width, height: 1000 });
+            const filters = page.locator('.equipment-filters');
+            assert.equal(await filters.count(), 2);
+            for (const form of await filters.all()) {
+                const boxes = await form.locator('input:visible, select, button').evaluateAll(
+                    controls => controls.map(control => control.getBoundingClientRect().toJSON())
+                );
+                assert.equal(boxes.length, 3);
+                for (const box of boxes) {
+                    assert.equal(box.height, boxes[2].height);
+                    if (width === 390) {
+                        assert.equal(box.left, boxes[2].left);
+                        assert.equal(box.right, boxes[2].right);
+                        assert.ok(box.right <= width);
+                    } else {
+                        assert.equal(box.bottom, boxes[2].bottom);
+                    }
+                }
+            }
+        }
         await page.locator('input[name="code"][placeholder="K03"]').fill('K03');
         await page.locator('input[name="display_name"]').fill('Máy chụp K03');
         await page.locator('input[name="concept"]').fill('Pink Mirror');
         await page.locator('button[value="upsert_booth"]').click();
         await page.locator('.equipment-card', { hasText: 'Máy chụp K03' }).waitFor();
 
+        // Compare the action columns for failed and successful simulated print jobs.
+        const fixture = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+        fixture.prints = [false, true].map((done, i) => ({
+            id: 'job-' + i, order_code: 'PR-20261214-000' + i, session_code: 'SESSION-000' + i,
+            session_id: 'session-' + i, booth_name: 'Máy chụp K02', kind: 'initial',
+            status: done ? 'printed' : 'failed', simulated: true, supplies_deducted: done,
+            requested_copies: 5, printed_copies: done ? 5 : 0, wasted_copies: 0,
+            confirmed_by_email: 'owner5@example.invalid',
+        }));
+        fs.writeFileSync(stateFile, JSON.stringify(fixture));
+        await page.locator('a.nav-item', { hasText: 'Đơn, thanh toán & in' }).click();
+        await page.locator('[data-print-dialog="print-issue"]').waitFor();
+        for (const width of [1440, 1024, 390]) {
+            await page.setViewportSize({ width, height: 1000 });
+            const jobs = page.locator('.print-jobs');
+            if (width === 390) {
+                await page.waitForFunction(() => document.querySelector('.sidebar').getBoundingClientRect().right <= 0);
+            }
+            await jobs.screenshot({ path: path.join(artifacts, 'print-jobs-' + width + '.png') });
+            const [confirm, reprint] = await jobs.locator('[data-print-dialog="reprint"]').evaluateAll(
+                buttons => buttons.map(button => button.getBoundingClientRect().right)
+            );
+            assert.equal(confirm, reprint);
+            assert.ok(reprint <= width);
+            assert.equal(await jobs.locator('input').count(), 0);
+            await jobs.getByText('Báo lỗi', {exact:true}).click();
+            assert.equal(await page.locator('#print-issue [name=print_job_id]').inputValue(), 'job-1');
+            await page.locator('#print-issue [name=printed_copies]').fill('4');
+            await page.locator('#print-issue [name=wasted_copies]').fill('2');
+            assert.equal(await page.locator('#print-issue form').evaluate(form => form.checkValidity()), false);
+            await page.locator('#print-issue [data-cancel]').click();
+            await jobs.locator('[data-print-dialog="reprint"]').first().click();
+            assert.equal(await page.locator('#reprint [name=session_id]').inputValue(), 'session-0');
+            assert.equal(await page.locator('#reprint form').evaluate(form => form.checkValidity()), false);
+            await page.locator('#reprint [data-cancel]').click();
+            assert.ok(await jobs.evaluate(table => table.parentElement.scrollWidth <= table.parentElement.clientWidth));
+        }
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        await page.locator('[data-print-dialog="print-issue"]').click();
+        await page.locator('#print-issue [name=printed_copies]').fill('4');
+        await page.locator('#print-issue [name=wasted_copies]').fill('1');
+        await page.locator('#print-issue textarea').fill('Một bản bị sọc');
+        await page.locator('#print-issue [name=action]').click();
+        assert.match(await page.locator('.print-jobs').innerText(), /Một bản bị sọc/);
+        await page.locator('[data-print-dialog="reprint"]').last().click();
+        await page.locator('#reprint textarea').fill('Bù bản bị sọc');
+        await page.locator('#reprint [name=action]').click();
+        assert.match(await page.locator('.print-jobs').innerText(), /Bù bản bị sọc/);
         // Inventory page: Owner adds shared catalog item with supply_kind, Manager cannot see global catalog form
         await page.locator('a.nav-item', { hasText: 'Vật tư & phụ kiện' }).click();
         await page.locator('input[name="sku"]').fill('PK-BAND-01');

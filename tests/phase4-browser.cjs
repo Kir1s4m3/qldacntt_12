@@ -175,6 +175,7 @@ async function run() {
             return badge && badge.textContent.includes('Đã lưu đủ 5/5 ảnh');
         }, { timeout: 15000 });
         await page.locator('#download-qr svg').waitFor();
+        assert.match(await page.locator('#print-notice').innerText(), /Đã mô phỏng in 2 bản/);
         const galleryHref = await page.locator('#qr-note a').getAttribute('href');
         assert.ok(galleryHref && galleryHref.includes('gallery?token='));
 

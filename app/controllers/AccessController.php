@@ -89,7 +89,7 @@ final class AccessController
             'upsert_booth_device', 'record_booth_inspection', 'claim_incident',
             'update_incident', 'resolve_incident', 'load_booth_supplies',
         ];
-        $opsStaffTechActions = ['open_incident', 'confirm_print_job', 'create_reprint_job'];
+        $opsStaffTechActions = ['open_incident', 'report_print_issue', 'create_reprint_job'];
         $stockMoveActions = ['record_stock_movement', 'upsert_accessory_unit'];
         $mediaManageActions = ['upsert_media_folder', 'upload_media_asset', 'update_media_asset'];
         $photoSupportActions = ['reissue_qr', 'mark_recovery_issue', 'verify_collection_storage'];
@@ -546,25 +546,34 @@ final class AccessController
                         ]);
                         $message = 'Đã cập nhật đơn vị phụ kiện.';
                     }
-                    if ($action === 'confirm_print_job') {
-                        $client->rpc('confirm_print_job_result', $token, [
+                    if ($action === 'report_print_issue') {
+                        $printed = filter_var($_POST['printed_copies'] ?? null, FILTER_VALIDATE_INT);
+                        $wasted = filter_var($_POST['wasted_copies'] ?? null, FILTER_VALIDATE_INT);
+                        if ($printed === false || $wasted === false) {
+                            throw new InvalidArgumentException('Nhập số bản đạt và số tờ hỏng bằng số nguyên.');
+                        }
+                        $client->rpc('report_print_issue', $token, [
                             'site' => $site,
                             'p_print_job_id' => (string) ($_POST['print_job_id'] ?? ''),
-                            'p_status' => (string) ($_POST['status'] ?? 'printed'),
-                            'p_printed_copies' => (int) ($_POST['printed_copies'] ?? 0),
-                            'p_wasted_copies' => (int) ($_POST['wasted_copies'] ?? 0),
+                            'p_printed_copies' => $printed,
+                            'p_wasted_copies' => $wasted,
                             'p_error_description' => (string) ($_POST['error_description'] ?? ''),
                         ]);
-                        $message = 'Đã xác nhận kết quả in thực tế và đồng bộ giấy in trong máy.';
+                        $message = 'Đã ghi nhận lỗi in và cập nhật vật tư theo số bản đã dùng.';
                     }
                     if ($action === 'create_reprint_job') {
-                        $client->rpc('create_reprint_job', $token, [
+                        $reprint = $client->rpc('request_reprint', $token, [
+                            'p_request_key' => (string) ($_POST['request_key'] ?? ''),
                             'site' => $site,
                             'p_session_id' => (string) ($_POST['session_id'] ?? ''),
                             'p_copies' => (int) ($_POST['copies'] ?? 1),
                             'p_note' => (string) ($_POST['note'] ?? ''),
                         ]);
-                        $message = 'Đã tạo lệnh in lại bổ sung.';
+                        if (($reprint['status'] ?? '') === 'printed') {
+                            $message = 'Đã mô phỏng in lại ' . (int) $reprint['printed_copies'] . ' bản.';
+                        } else {
+                            $errorMessage = $message = 'In lại thất bại. Kiểm tra máy và vật tư trước khi thử lại.';
+                        }
                     }
 
                     // --- Phase 5 Media Library actions ---
@@ -997,17 +1006,14 @@ final class AccessController
         if (str_contains($msg, 'must be claimed')) {
             return 'Cần tiếp nhận phiếu sự cố trước khi cập nhật hoặc đóng phiếu.';
         }
-        if (str_contains($msg, 'Printed copies cannot exceed')) {
-            return 'Số bản in thành công không thể vượt số bản đã yêu cầu.';
+        if (str_contains($msg, 'invalid_print_issue')) {
+            return 'Cần ghi lý do. Số bản đạt phải ít hơn số yêu cầu và tổng số bản đạt, hỏng không được vượt số yêu cầu.';
         }
-        if (str_contains($msg, 'use partial or failed')) {
-            return 'Không thể xác nhận Đã in xong khi số bản đạt ít hơn số bản yêu cầu (hãy chọn In thiếu hoặc Lỗi in).';
+        if (str_contains($msg, 'print_issue_locked')) {
+            return 'Lệnh in đã được xử lý. Vui lòng kiểm tra lại lịch sử.';
         }
-        if (str_contains($msg, 'Partial print confirmation') || str_contains($msg, 'Failed print confirmation')) {
-            return 'Xác nhận In thiếu hoặc Lỗi in cần đúng số bản và mô tả lý do cụ thể.';
-        }
-        if (str_contains($msg, 'print_job_already_confirmed')) {
-            return 'Lệnh in này đã được xác nhận kết quả trước đó, không thể sửa đè hoặc trừ giấy lại.';
+        if (str_contains($msg, 'invalid_reprint')) {
+            return 'Cần chọn từ 1 đến 8 bản và ghi lý do in lại. Tải lại trang nếu yêu cầu đã được sử dụng.';
         }
         if (str_contains($msg, 'Valid stored final photo is required')) {
             return 'Chỉ có thể tạo lệnh in lại cho lượt chụp đã thanh toán có ảnh thành phẩm hợp lệ trên Storage.';

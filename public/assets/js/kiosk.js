@@ -1341,7 +1341,6 @@ async function syncSessionToCloud() {
                 session_code: state.sessionCode,
                 frame_color: state.color,
                 caption: state.caption,
-                queue_print: true,
                 recover_lost_qr: !state.sync?.gallery_url,
             }),
         });
@@ -1420,9 +1419,13 @@ function updateSyncStatusDom() {
 
     if (printNotice) {
         const pj = sync.print_job;
-        printNotice.textContent = pj
-            ? `${pj.note} (Trạng thái: ${pj.status} — chưa có kết nối máy in vật lý).`
-            : `Yêu cầu in ${state.copies} bản sẽ được xếp hàng đợi (chờ máy in vật lý, không giả lập in thành công).`;
+        if (pj?.status === 'printed') {
+            printNotice.textContent = `Đã mô phỏng in ${pj.requested_copies} bản. Chưa kết nối máy in vật lý.`;
+        } else if (pj?.status === 'failed' || pj?.status === 'partial') {
+            printNotice.textContent = 'Ảnh chưa in đủ. Vui lòng báo nhân viên và cung cấp mã đơn để được hỗ trợ.';
+        } else {
+            printNotice.textContent = complete ? 'Lệnh in đang chờ xử lý.' : 'Ảnh sẽ được in mô phỏng sau khi lưu đủ bộ ảnh.';
+        }
     }
 
     if (qrTarget && qrNote) {
@@ -1482,7 +1485,7 @@ async function finishScreen() {
                     </div>
                 </div>
                 <div class="notice">
-                    Đã mô phỏng yêu cầu in ${state.copies} bản. Chưa kết nối máy in hoặc lưu ảnh lên
+                    Đã mô phỏng in ${state.copies} bản. Chưa kết nối máy in hoặc lưu ảnh lên
                     máy chủ.
                 </div>
                 <button id="new-session" class="button button-quiet" style="margin-top:15px">
@@ -1719,7 +1722,6 @@ async function resumeBackgroundRecoverySessions() {
                         session_code: code,
                         frame_color: meta.color || '#ffffff',
                         caption: meta.caption || '',
-                        queue_print: true,
                         recover_lost_qr: false,
                     }),
                 });
