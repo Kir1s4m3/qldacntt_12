@@ -37,6 +37,14 @@ async function run() {
         await db.exec(readSql('migrations/001_phase3_services_payments.sql'));
         await db.exec(readSql('migrations/002_phase4_photo_storage.sql'));
         await db.exec(readSql('migrations/003_phase4_hardening.sql'));
+        await db.exec(readSql('migrations/008_frame_prices.sql'));
+        await db.exec(readSql('migrations/008_frame_prices.sql'));
+        assert.deepEqual(await all(`select p.code, pp.base_price_vnd from packages p
+            join package_prices pp on pp.package_id = p.id
+            where p.code in ('GRID_4', 'STRIP_4') and pp.is_active order by p.code`), [
+            { code: 'GRID_4', base_price_vnd: 100000 },
+            { code: 'STRIP_4', base_price_vnd: 80000 },
+        ]);
 
         const ownerId = '00000000-0000-4000-8000-000000000020';
         const managerId = '00000000-0000-4000-8000-000000000021';
@@ -94,7 +102,7 @@ async function run() {
         const ord1 = (await one('select kiosk_create_order($1,$2,$3,$4::smallint,$5,$6,$7) as res', [tokA, 'classic', 'STRIP_4', 2, 'PR4-001', 'REF4-001', 15])).res;
         assert.equal(ord1.ok, true);
 
-        const ipn1 = (await one('select process_vnpay_ipn($1,$2,$3,$4,$5,$6,$7,$8) as res', ['REF4-001', 'VNP4001', 70000, 'TMN', '00', '00', 'NCB', '20261211120000'])).res;
+        const ipn1 = (await one('select process_vnpay_ipn($1,$2,$3,$4,$5,$6,$7,$8) as res', ['REF4-001', 'VNP4001', 80000, 'TMN', '00', '00', 'NCB', '20261211120000'])).res;
         assert.equal(ipn1.rsp_code, '00');
         const sess1 = ipn1.session_code;
 

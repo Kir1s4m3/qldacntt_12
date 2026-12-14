@@ -130,3 +130,15 @@ Không sửa trực tiếp hai tệp DOCX trong Phase 4; bổ sung các điểm 
 - Đối chiếu [ảnh máy thực tế](Frame.png), bổ sung ba màn trong bước Khung ảnh gồm chọn kích thước, bố cục và mẫu. Giá lấy từ gói tại cơ sở. Mẫu đánh số thể hiện các vị trí dùng lại cùng ảnh khi số ô lớn hơn số lần chụp.
 - Bản xem trước và PNG dùng chung cách ghép ảnh. Kiosk lưu bố cục và mẫu trong IndexedDB theo lượt để phục hồi sau khi tải lại.
 - Đã chạy kiểm thử trình duyệt cho bản demo và kiosk dùng dịch vụ giả lập, gồm quay lại chọn khung, khôi phục giữa lượt chụp và xuất ảnh ngang.
+
+## Kiosk · Kích thước, mẫu trắng và giá khung
+
+- Luồng theo Frame.png gồm “Chọn khung” → “Chọn 1 khung” → “Chọn 1 frame”. Chạm kích thước để mở ngay hai mẫu trắng viền mảnh. Giá theo khung hiển thị dưới hai tiêu đề sau.
+- Khung nhỏ 80.000 ₫ có 2×1 và 3×1. Khách chọn 2 hoặc 3 ảnh trong 4 ảnh đã chụp ở bước trang trí. Khung lớn 100.000 ₫ có 2×2 và 3×3. Mẫu 3×3 lặp lại 4 ảnh theo số trên mẫu.
+- Cập nhật giá demo. Với cơ sở dữ liệu đã triển khai, chạy database/migrations/008_frame_prices.sql sau các migration trước để đổi bảng giá hiện hành, giữ lịch sử giá và số tiền đơn cũ.
+- Đã kiểm tra tỷ lệ mẫu ở chiều rộng 390 và 1280 px, luồng thanh toán giả lập, chọn ảnh in, khôi phục phiên, xuất ảnh và chạy migration hai lần trên PGlite. Chưa áp dụng vào dịch vụ thật.
+
+## Cài đặt Supabase bằng một tệp
+
+- Tạo database/install.sql bằng scripts/build-install.php từ schema, RLS, seed và migration 001–008. Cài mới trong một giao dịch, chặn chạy lại nếu đã có bảng public.branches. Giữ các migration riêng để nâng cấp theo PLAN.md.
+- Đã chạy tệp gộp trên PGlite với Auth và Storage mô phỏng, kiểm tra bảng nhân sự, đối soát, giá hai gói và chặn cài lại. Chưa chạy trên Supabase thật.

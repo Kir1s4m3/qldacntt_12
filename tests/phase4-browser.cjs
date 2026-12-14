@@ -86,9 +86,11 @@ async function run() {
         await page.locator('[data-camera="classic"]').waitFor();
         await page.locator('#next-button').click();
         await page.locator('[data-frame="strip"]').click();
+        assert.equal(await page.locator('[data-layout]').count(), 2);
+        assert.equal(await page.locator('.frame-heading h1').innerText(), 'Chọn 1 khung');
+        await page.locator('[data-layout="triple"]').click();
         await page.locator('#next-button').click();
-        await page.locator('[data-layout="standard"]').click();
-        await page.locator('#next-button').click();
+        assert.equal(await page.locator('.frame-heading h1').innerText(), 'Chọn 1 frame');
         await page.locator('[data-template="landscape"]').click();
         await page.locator('#next-button').click();
         await page.locator('#next-button').click();
@@ -96,6 +98,7 @@ async function run() {
 
         const orderCode = (await page.locator('.eyebrow').nth(1).innerText()).replace('ĐƠN DỊCH VỤ ', '').trim();
         const st = await (await context.request.get(`${origin}/api/kiosk/order-status.php?order_code=${orderCode}`)).json();
+        assert.equal(Number(st.amount_vnd), 80000);
         const ipnQs = signVnpay({
             vnp_TmnCode: TMN,
             vnp_Amount: String(st.amount_vnd * 100),
@@ -135,6 +138,9 @@ async function run() {
         await page.locator('#caption').waitFor({ timeout: 15000 });
         assert.ok(await page.locator('.print-preview').evaluate(canvas => canvas.width > canvas.height),
             'Selected landscape template survives a reload during capture');
+        assert.equal(await page.locator('[data-shot][aria-pressed="true"]').count(), 3);
+        await page.locator('[data-shot="3"]').click();
+        assert.equal(await page.locator('[data-shot="3"]').getAttribute('aria-pressed'), 'true');
         await page.locator('#caption').fill('Phase 4 Browser Test');
         await page.locator('[data-color="#f2d8df"]').click();
 
@@ -176,7 +182,6 @@ async function run() {
         await page.locator('[data-camera="classic"]').waitFor();
         await page.locator('#next-button').click();
         await page.locator('[data-frame="strip"]').click();
-        await page.locator('#next-button').click();
         await page.locator('[data-layout="standard"]').click();
         await page.locator('#next-button').click();
         await page.locator('[data-template="landscape"]').click();

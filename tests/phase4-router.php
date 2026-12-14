@@ -185,7 +185,7 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
                     ['id' => 'classic', 'code' => '01', 'name' => 'Classic', 'description' => 'Tự nhiên', 'filter' => 'none'],
                 ],
                 'packages' => [
-                    ['id' => 'strip', 'package_code' => 'STRIP_4', 'frame_code' => 'strip', 'name' => 'Dải ảnh', 'description' => '4 khoảnh khắc', 'price' => 70000, 'included_copies' => 2, 'max_copies' => 8, 'extra_copy_price' => 20000, 'capture_count' => 4, 'deliver_shots' => true],
+                    ['id' => 'strip', 'package_code' => 'STRIP_4', 'frame_code' => 'strip', 'name' => 'Khung nhỏ', 'description' => '4 khoảnh khắc', 'price' => 80000, 'included_copies' => 2, 'max_copies' => 8, 'extra_copy_price' => 20000, 'capture_count' => 4, 'deliver_shots' => true],
                     ['id' => 'grid', 'package_code' => 'GRID_4', 'frame_code' => 'grid', 'name' => 'Khung lớn', 'description' => '4 khoảnh khắc', 'price' => 100000, 'included_copies' => 2, 'max_copies' => 8, 'extra_copy_price' => 20000, 'capture_count' => 4, 'deliver_shots' => true],
                     ['id' => 'final_only', 'package_code' => 'FINAL_ONLY', 'frame_code' => 'final_only', 'name' => 'Chỉ ảnh ghép', 'description' => '1 ảnh ghép', 'price' => 60000, 'included_copies' => 2, 'max_copies' => 8, 'extra_copy_price' => 20000, 'capture_count' => 4, 'deliver_shots' => false],
                 ],
@@ -197,7 +197,7 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
                 return ['ok' => false, 'error' => 'kiosk_unpaired'];
             }
             $pkgs = [
-                'STRIP_4' => ['price' => 70000, 'name' => 'Dải ảnh', 'frame' => 'strip', 'deliver_shots' => true],
+                'STRIP_4' => ['price' => 80000, 'name' => 'Khung nhỏ', 'frame' => 'strip', 'deliver_shots' => true],
                 'GRID_4' => ['price' => 100000, 'name' => 'Khung lớn', 'frame' => 'grid', 'deliver_shots' => true],
                 'FINAL_ONLY' => ['price' => 60000, 'name' => 'Chỉ ảnh ghép', 'frame' => 'final_only', 'deliver_shots' => false],
             ];

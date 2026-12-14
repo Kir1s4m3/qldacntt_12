@@ -37,7 +37,7 @@ Migration 007 tổng hợp các lần thanh toán thành công theo thời đi�
 
 1. **Danh mục & Giá (`camera_filters`, `packages`, `package_prices`):**
    - Sắc ảnh: `classic`, `mono`, `film`.
-   - Gói tiêu chuẩn: `STRIP_4` (**Dải ảnh**, 70.000 đ, gồm 2 bản in) và `GRID_4` (**Khung lớn**, 100.000 đ, gồm 2 bản in); thêm mỗi bản in 20.000 đ, tối đa 8 bản, chụp 4 ảnh (`deliver_shots = true` → 5 vị trí `final` + `shot_1..4`). Các gói mẫu cũ (`DEMO_STANDARD`, `DEMO_FINAL`) được giữ nguyên bản ghi và chuyển `is_active = false`.
+   - Gói tiêu chuẩn: `STRIP_4` (**Khung nhỏ**, 80.000 đ sau migration 008, gồm 2 bản in) và `GRID_4` (**Khung lớn**, 100.000 đ, gồm 2 bản in); thêm mỗi bản in 20.000 đ, tối đa 8 bản, chụp 4 ảnh (`deliver_shots = true` → 5 vị trí `final` + `shot_1..4`). Các gói mẫu cũ (`DEMO_STANDARD`, `DEMO_FINAL`) được giữ nguyên bản ghi và chuyển `is_active = false`.
    - Backend là nguồn xác định giá duy nhất; `service_orders` lưu snapshot gói, bộ lọc và giá tại thời điểm tạo đơn.
 2. **Định danh Kiosk (`kiosk_tokens`, `booths.operational_status`):**
    - Chủ/Quản lý cấp mã kích hoạt một lần từ Admin; CSDL chỉ lưu SHA-256 (`kiosk_tokens`), trình duyệt Kiosk lưu token trong cookie `HttpOnly` (`photorain_kiosk`). Không tin `booth_id` do frontend gửi.

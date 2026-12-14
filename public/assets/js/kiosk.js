@@ -30,6 +30,7 @@ const state = {
     camera: defaultCameraId(),
     frame: defaultFrameId(),
     frameStage: 0,
+    printShots: [],
     layout: 'standard',
     template: 'stars',
     copies: defaultCopies(),
@@ -215,7 +216,7 @@ function renderUnavailableScreen() {
 
 function frameOptions() {
     return { frame: state.frame, layout: state.layout, template: state.template,
-        count: captureCount(), color: state.color, caption: state.caption };
+        count: captureCount(), printShots: state.printShots, color: state.color, caption: state.caption };
 }
 
 function loadFramePhotos(sources) {
@@ -341,35 +342,37 @@ function frameScreen() {
     const stage = state.frameStage;
     const sizeName = frame => ({ strip: 'Khung nhỏ', grid: 'Khung lớn' }[frame.id] || frame.name);
     const size = currentFrame();
-    const patterns = layouts(state.frame, captureCount());
-    const titles = ['Chọn kích thước khung', 'Chọn bố cục', 'Chọn mẫu khung'];
+    const patterns = layouts(state.frame);
+    const titles = ['Chọn khung', 'Chọn 1 khung', 'Chọn 1 frame'];
     const fields = ['frame', 'layout', 'template'];
     const field = fields[stage];
     let choices;
     if (stage === 0) {
-        choices = config.frames.map(frame => ({ id: frame.id, name: sizeName(frame), note: money(frame.price) + ' / lượt' }));
+        choices = config.frames.map(frame => ({ id: frame.id, name: sizeName(frame), note: money(frame.price) }));
     } else if (stage === 1) {
         choices = patterns.map((pattern, i) => ({
-            id: pattern.id, name: '0' + (i + 1), note: pattern.columns + ' cột · ' + pattern.slots + ' ô ảnh',
+            id: pattern.id, name: '0' + (i + 1), label: pattern.slots / pattern.columns + ' hàng, ' + pattern.columns + ' cột',
         }));
     } else {
         choices = templates;
     }
-    const description = stage ? e(sizeName(size)) + ' · ' + money(size.price) + ' / lượt'
-        : 'Chọn một kích thước để xem các bố cục ảnh.';
-    content.innerHTML = heading('02', titles[stage], description) +
-        '<div class="frame-options">' + choices.map(choice => {
+    content.innerHTML = `<header class="frame-heading"><h1>${titles[stage]}</h1>
+        ${stage ? `<p>${e(sizeName(size))} - <b>${money(size.price)}/khung</b></p>` : ''}</header>
+        <div class="frame-options frame-${field}">` + choices.map(choice => {
             const selected = choice.id === state[field];
             return `<button type="button" class="choice-card frame-choice ${selected ? 'selected' : ''}"
-                data-${field}="${e(choice.id)}" aria-pressed="${selected}">
+                data-${field}="${e(choice.id)}" aria-pressed="${selected}"
+                ${choice.label ? `aria-label="${choice.name}, ${choice.label}"` : ''}>
                 <span class="choice-check" aria-hidden="true">✓</span>
-                <canvas aria-hidden="true"></canvas><strong>${e(choice.name)}</strong>
+                <span class="frame-paper"><canvas aria-hidden="true"></canvas></span><strong>${e(choice.name)}</strong>
                 ${choice.note ? '<small>' + e(choice.note) + '</small>' : ''}</button>`;
         }).join('') + '</div>';
     if (stage === 2) {
         const pattern = patterns.find(item => item.id === state.layout);
         if (pattern.slots > captureCount()) {
             content.insertAdjacentHTML('beforeend', `<p class="selection-tip">Lượt chụp gồm ${captureCount()} ảnh. Các ô cùng số dùng chung một ảnh.</p>`);
+        } else if (pattern.slots < captureCount()) {
+            content.insertAdjacentHTML('beforeend', `<p class="selection-tip">Sau khi chụp, bạn chọn ${pattern.slots} trong ${captureCount()} ảnh để in.</p>`);
         }
         const index = templates.findIndex(item => item.id === state.template);
         content.insertAdjacentHTML('beforeend', `<div class="template-pager">
@@ -394,6 +397,8 @@ function frameScreen() {
                 state.layout = 'standard';
                 state.template = 'stars';
             }
+            if (stage === 0) state.frameStage = 1;
+            if (stage < 2) state.printShots = [];
             state[field] = id;
             state.copies = Math.max(includedCopies(), Math.min(maxCopies(), state.copies));
             render();
@@ -550,6 +555,7 @@ async function persistLocalSessionMeta(stepOverride = state.step, backgroundReco
             camera: state.camera,
             frame: state.frame,
             layout: state.layout,
+            printShots: state.printShots,
             template: state.template,
             copies: state.copies,
             color: state.color,
@@ -1165,6 +1171,12 @@ async function skipCaptureWithRandomPhotos() {
 }
 
 function decorateScreen() {
+    const pattern = layouts(state.frame).find(item => item.id === state.layout);
+    const slots = pattern?.slots ?? captureCount();
+    const chooseShots = slots < captureCount();
+    if (chooseShots && state.printShots?.length !== slots) {
+        state.printShots = Array.from({ length: slots }, (_, i) => i);
+    }
     content.innerHTML =
         heading(
             '06',
@@ -1175,6 +1187,10 @@ function decorateScreen() {
             <div class="preview-stage">${preview()}</div>
             <div>
                 <h2>Chiếc khung của bạn</h2>
+                ${chooseShots ? `<label>Chọn ${slots} ảnh để in</label><p class="muted">Chạm ảnh khác để thay ảnh đầu tiên trong khung.</p>
+                    <div class="print-shots">${state.photos.map((src, i) =>
+                        `<button type="button" data-shot="${i}" aria-label="Ảnh ${i+1}" aria-pressed="${state.printShots.includes(i)}">
+                            <img src="${e(src)}" alt=""></button>`).join('')}</div>` : ''}
                 <label>Màu khung</label>
                 <div class="color-options">
                     ${[
@@ -1203,9 +1219,18 @@ function decorateScreen() {
                         value="${e(state.caption)}"
                         placeholder="Một lời nhắn nhỏ…"
                 /></label>
-                <p class="muted">Tối đa 48 ký tự. Cả ${captureCount()} ảnh sẽ được ghép vào khung đã chọn.</p>
+                <p class="muted">Tối đa 48 ký tự.</p>
             </div>
         </div>`;
+    content.querySelectorAll('[data-shot]').forEach(button => {
+        button.onclick = () => {
+            const index = Number(button.dataset.shot);
+            if (state.printShots.includes(index)) return;
+            state.printShots = [...state.printShots.slice(1), index];
+            persistLocalSessionMeta(5);
+            render();
+        };
+    });
     content.querySelectorAll('[data-color]').forEach(
         (button) =>
             (button.onclick = () => {
@@ -1614,6 +1639,7 @@ function resetKioskSession() {
         frame: defaultFrameId(),
         frameStage: 0,
         layout: 'standard',
+        printShots: [],
         template: 'stars',
         copies: defaultCopies(),
         paid: false,
@@ -1730,6 +1756,7 @@ async function boot() {
         } catch {}
 
         state.layout = localMeta?.layout || 'standard';
+        state.printShots = localMeta?.printShots || [];
         state.template = localMeta?.template || 'classic';
         state.color = localMeta?.color || active.frame_color || '#ffffff';
         state.caption = localMeta?.caption || active.caption || 'a little moment, a lot of joy.';
@@ -1780,6 +1807,7 @@ async function boot() {
                         state.frame = order.frame_code || pendingFg.frame || defaultFrameId();
                         state.copies = Number(order.print_copies || pendingFg.copies || defaultCopies());
                         state.layout = pendingFg.layout || 'standard';
+                        state.printShots = pendingFg.printShots || [];
                         state.template = pendingFg.template || 'classic';
                         state.color = pendingFg.color || prog.frame_color || '#ffffff';
                         state.caption = pendingFg.caption || prog.caption || '';

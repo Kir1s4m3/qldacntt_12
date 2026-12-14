@@ -4,6 +4,18 @@
 
 Bản test dùng chung dự án Supabase và merchant VNPay Sandbox của chủ dự án. Người test cần Git, XAMPP với PHP 8.2 có bật cURL, đường dẫn Git và thông tin cấu hình chủ dự án gửi riêng.
 
+## Cài cơ sở dữ liệu trên Supabase riêng
+
+Nếu dùng chung dự án Supabase đã cấu hình, bỏ qua phần này.
+
+Với dự án Supabase mới, chỉ cần chạy **[database/install.sql](database/install.sql)** một lần. Mở **SQL Editor** của dự án mới, tạo truy vấn, dán toàn bộ nội dung tệp rồi bấm **Run**. Tệp đã bao gồm cấu trúc bảng, phân quyền, dữ liệu mẫu và toàn bộ migration trong một giao dịch. Không chạy thêm từng tệp SQL sau đó.
+
+Bản cài tạo cơ sở mẫu DEMO và máy K02. Tài khoản quản trị và thông tin kết nối riêng cần được cấu hình riêng cho dự án.
+
+Nếu cơ sở dữ liệu đã có PhotoRain, chỉ áp dụng các tệp còn thiếu trong [database/migrations](database/migrations/) theo thứ tự số. Ví dụ, nếu đã chạy đến 007 thì chỉ chạy [008_frame_prices.sql](database/migrations/008_frame_prices.sql).
+
+Khi thêm migration, người bảo trì chạy `C:\xampp\php\php.exe scripts/build-install.php` từ thư mục gốc rồi đưa cả migration mới và `database/install.sql` lên GitHub.
+
 ## 1. Clone và tạo tệp cấu hình
 
 Mở PowerShell trong thư mục muốn lưu mã nguồn. Dán đường dẫn Git khi được hỏi.

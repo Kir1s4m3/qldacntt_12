@@ -28,7 +28,6 @@ fs.mkdirSync(screenshots, { recursive: true });
         await page.locator('[data-camera="mono"]').click();
         await page.locator('#next-button').click();
         await page.locator('[data-frame="grid"]').click();
-        await page.locator('#next-button').click();
         await page.locator('[data-layout="mosaic"]').click();
         await page.locator('#next-button').click();
         await page.locator('[data-template="landscape"]').click();
