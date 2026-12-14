@@ -28,7 +28,9 @@ fs.mkdirSync(screenshots, { recursive: true });
         await page.locator('[data-camera="mono"]').click();
         await page.locator('#next-button').click();
         await page.locator('[data-frame="grid"]').click();
-        await page.locator('[data-layout="mosaic"]').click();
+        assert.equal(await page.locator('[data-frame="grid"]').getAttribute('aria-pressed'), 'true');
+        await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
+        await page.locator('[data-layout="standard"]').click();
         await page.locator('#next-button').click();
         await page.locator('[data-template="landscape"]').click();
         await page.locator('#next-button').click();
@@ -55,14 +57,14 @@ fs.mkdirSync(screenshots, { recursive: true });
         const photoCount = await page.evaluate(
             () => JSON.parse(sessionStorage.getItem('photorain.gallery')).photos.length
         );
-        assert.equal(photoCount, 4);
+        assert.equal(photoCount, 5);
         await page.screenshot({ path: path.join(screenshots, 'finished.png'), fullPage: true });
         const downloadEvent = page.waitForEvent('download');
         await page.locator('#download-strip').click();
         assert.equal((await downloadEvent).suggestedFilename(), 'photo-rain.png');
         await page.getByRole('link', { name: 'Mở trang nhận ảnh' }).click();
         await page.locator('#download-gallery').waitFor();
-        assert.equal(await page.locator('.gallery-thumbnails img').count(), 4);
+        assert.equal(await page.locator('.gallery-thumbnails img').count(), 5);
         await page.locator('#gallery-state').selectOption('expired');
         await page.getByRole('heading', { name: 'Liên kết này không còn hiệu lực.' }).waitFor();
         await page.locator('#gallery-state').selectOption('ready');

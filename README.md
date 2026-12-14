@@ -12,7 +12,7 @@ Với dự án Supabase mới, chỉ cần chạy **[database/install.sql](datab
 
 Bản cài tạo cơ sở mẫu DEMO và máy K02. Tài khoản quản trị và thông tin kết nối riêng cần được cấu hình riêng cho dự án.
 
-Nếu cơ sở dữ liệu đã có PhotoRain, chỉ áp dụng các tệp còn thiếu trong [database/migrations](database/migrations/) theo thứ tự số. Ví dụ, nếu đã chạy đến 007 thì chỉ chạy [008_frame_prices.sql](database/migrations/008_frame_prices.sql).
+Nếu cơ sở dữ liệu đã có PhotoRain, chỉ áp dụng các tệp còn thiếu trong [database/migrations](database/migrations/) theo thứ tự số. Ví dụ, nếu đã chạy đến 008 thì chỉ chạy [009_large_frame_shots.sql](database/migrations/009_large_frame_shots.sql) để khung lớn chụp 5 ảnh.
 
 Khi thêm migration, người bảo trì chạy `C:\xampp\php\php.exe scripts/build-install.php` từ thư mục gốc rồi đưa cả migration mới và `database/install.sql` lên GitHub.
 

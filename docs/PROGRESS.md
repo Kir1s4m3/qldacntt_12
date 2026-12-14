@@ -142,3 +142,9 @@ Không sửa trực tiếp hai tệp DOCX trong Phase 4; bổ sung các điểm 
 
 - Tạo database/install.sql bằng scripts/build-install.php từ schema, RLS, seed và migration 001–008. Cài mới trong một giao dịch, chặn chạy lại nếu đã có bảng public.branches. Giữ các migration riêng để nâng cấp theo PLAN.md.
 - Đã chạy tệp gộp trên PGlite với Auth và Storage mô phỏng, kiểm tra bảng nhân sự, đối soát, giá hai gói và chặn cài lại. Chưa chạy trên Supabase thật.
+
+## Kiosk · Xác nhận kích thước và khung ngang 5 ảnh
+
+- Chạm khung chỉ đánh dấu lựa chọn. Nhấn “Tiếp tục” để xem hai mẫu trắng. Khung lớn → 2×2 → “1 ảnh lớn + 4 ảnh nhỏ” dùng ảnh đầu bên trái và bốn ảnh tiếp theo bên phải.
+- Migration 009 và database/install.sql cập nhật gói GRID_4 lên 5 lần chụp cho đơn mới. Giá giữ nguyên 100.000 ₫. Mẫu 2×2 dọc chọn 4 trong 5 ảnh, mẫu 3×3 lặp lại ảnh theo số trên ô.
+- Kiểm thử Edge giả lập hai kích thước, vị trí 5 ô và quy trình chụp. PGlite xác nhận đơn khung lớn có 6 tệp gồm 5 ảnh lẻ và ảnh ghép, cài đặt mới bằng một tệp thành công. Chưa cập nhật Supabase thật.

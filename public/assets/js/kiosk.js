@@ -1,5 +1,5 @@
 import { money, escapeHtml as e, toast, initDialogs, drawQr, download } from './shared.js';
-import { drawFrame, layouts, templates } from './kiosk-frame.js';
+import { drawFrame, framePattern, layouts, templates } from './kiosk-frame.js';
 import * as idb from './kiosk-idb.js';
 
 const config = JSON.parse(document.querySelector('#app-config').textContent);
@@ -278,7 +278,8 @@ function render() {
     next.disabled = state.step === 3 || state.step === 4 || state.busy;
     next.hidden = state.step === 6;
     back.hidden = state.step === 6;
-    next.textContent = state.step === 5 ? 'Hoàn tất & lưu ảnh' : 'Tiếp theo';
+    next.textContent = state.step === 5 ? 'Hoàn tất & lưu ảnh' :
+        state.step === 1 && state.frameStage === 0 ? 'Tiếp tục' : 'Tiếp theo';
     summaryEl.textContent = state.step
         ? `${currentCamera().name} · ${currentFrame().name} · ${state.copies} bản in · ${money(total())}`
         : 'Một chút tự nhiên. Một chút là chính bạn.';
@@ -354,7 +355,8 @@ function frameScreen() {
             id: pattern.id, name: '0' + (i + 1), label: pattern.slots / pattern.columns + ' hàng, ' + pattern.columns + ' cột',
         }));
     } else {
-        choices = templates;
+        choices = templates.map(item => framePattern(state.frame, state.layout, item.id).cover
+            ? { ...item, name: '1 ảnh lớn + 4 ảnh nhỏ' } : item);
     }
     content.innerHTML = `<header class="frame-heading"><h1>${titles[stage]}</h1>
         ${stage ? `<p>${e(sizeName(size))} - <b>${money(size.price)}/khung</b></p>` : ''}</header>
@@ -368,7 +370,7 @@ function frameScreen() {
                 ${choice.note ? '<small>' + e(choice.note) + '</small>' : ''}</button>`;
         }).join('') + '</div>';
     if (stage === 2) {
-        const pattern = patterns.find(item => item.id === state.layout);
+        const pattern = framePattern(state.frame, state.layout, state.template);
         if (pattern.slots > captureCount()) {
             content.insertAdjacentHTML('beforeend', `<p class="selection-tip">Lượt chụp gồm ${captureCount()} ảnh. Các ô cùng số dùng chung một ảnh.</p>`);
         } else if (pattern.slots < captureCount()) {
@@ -397,7 +399,6 @@ function frameScreen() {
                 state.layout = 'standard';
                 state.template = 'stars';
             }
-            if (stage === 0) state.frameStage = 1;
             if (stage < 2) state.printShots = [];
             state[field] = id;
             state.copies = Math.max(includedCopies(), Math.min(maxCopies(), state.copies));
@@ -793,7 +794,7 @@ function captureScreen() {
             heading(
                 '05',
                 'Cứ cười theo cách của bạn.',
-                'Chúng mình sẽ chụp 4 tấm. Mỗi tấm có 3 giây để bạn tạo dáng.'
+                `Chúng mình sẽ chụp ${totalShots} tấm. Mỗi tấm có 3 giây để bạn tạo dáng.`
             ) +
             /* HTML */ `<div class="capture-stage">
                     <img
@@ -814,7 +815,7 @@ function captureScreen() {
                 </div>
                 <div class="capture-actions">
                     <button id="start-capture" class="button button-primary">
-                        Bắt đầu chụp 4 tấm</button
+                        Bắt đầu chụp ${totalShots} tấm</button
                     ><button id="enable-camera" class="button button-outline">
                         Dùng webcam của tôi
                     </button>
@@ -1171,8 +1172,7 @@ async function skipCaptureWithRandomPhotos() {
 }
 
 function decorateScreen() {
-    const pattern = layouts(state.frame).find(item => item.id === state.layout);
-    const slots = pattern?.slots ?? captureCount();
+    const { slots } = framePattern(state.frame, state.layout, state.template);
     const chooseShots = slots < captureCount();
     if (chooseShots && state.printShots?.length !== slots) {
         state.printShots = Array.from({ length: slots }, (_, i) => i);

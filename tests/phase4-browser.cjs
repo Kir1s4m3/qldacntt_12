@@ -86,6 +86,8 @@ async function run() {
         await page.locator('[data-camera="classic"]').waitFor();
         await page.locator('#next-button').click();
         await page.locator('[data-frame="strip"]').click();
+        assert.equal(await page.locator('[data-frame="strip"]').getAttribute('aria-pressed'), 'true');
+        await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
         assert.equal(await page.locator('[data-layout]').count(), 2);
         assert.equal(await page.locator('.frame-heading h1').innerText(), 'Chọn 1 khung');
         await page.locator('[data-layout="triple"]').click();
@@ -181,7 +183,9 @@ async function run() {
         await page.locator('#new-session').click();
         await page.locator('[data-camera="classic"]').waitFor();
         await page.locator('#next-button').click();
-        await page.locator('[data-frame="strip"]').click();
+        await page.locator('[data-frame="grid"]').click();
+        assert.equal(await page.locator('[data-frame="grid"]').getAttribute('aria-pressed'), 'true');
+        await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
         await page.locator('[data-layout="standard"]').click();
         await page.locator('#next-button').click();
         await page.locator('[data-template="landscape"]').click();
@@ -190,6 +194,7 @@ async function run() {
         await page.locator('#payment-qr svg').waitFor();
         const order2Code = (await page.locator('.eyebrow').nth(1).innerText()).replace('ĐƠN DỊCH VỤ ', '').trim();
         const st2 = await (await context.request.get(`${origin}/api/kiosk/order-status.php?order_code=${order2Code}`)).json();
+        assert.equal(Number(st2.amount_vnd), 100000);
         const ipn2Qs = signVnpay({
             vnp_TmnCode: TMN,
             vnp_Amount: String(st2.amount_vnd * 100),
@@ -205,6 +210,8 @@ async function run() {
         await page.locator('#skip-capture-test').click();
         await page.locator('#caption').waitFor({ timeout: 25000 });
 
+        assert.equal(await page.locator('[data-shot]').count(), 0);
+        assert.equal(await page.locator('.print-preview').evaluate(canvas => canvas.width), 1440);
         expectedErrorPath = '/api/kiosk/upload-photo.php';
         await page.route('**/api/kiosk/upload-photo.php', (route) =>
             route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, message: 'Tạm ngưng upload' }) })

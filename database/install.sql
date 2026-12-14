@@ -9493,4 +9493,10 @@ insert into public.package_prices (package_id, base_price_vnd, extra_copy_price_
 select package_id, price_vnd, extra_copy_price_vnd, effective_to from previous;
 
 
+-- ===== migrations/009_large_frame_shots.sql =====
+-- Keep the existing package code and price. New orders snapshot five captures.
+update public.packages
+set capture_count = 5, description = '5 khoảnh khắc · 10 × 15 cm'
+where code = 'GRID_4' and capture_count = 4;
+
 commit;

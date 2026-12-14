@@ -71,6 +71,18 @@ async function run() {
             await page.locator('[data-camera="classic"]').waitFor();
             await page.locator('#next-button').click();
             await page.locator('[data-frame="grid"]').click();
+            assert.equal(await page.locator('[data-frame="grid"]').getAttribute('aria-pressed'), 'true');
+            await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
+            await page.locator('[data-layout="standard"]').click();
+            await page.locator('#next-button').click();
+            const cover = page.locator('[data-template="landscape"]');
+            assert.match(await cover.innerText(), /1 ảnh lớn \+ 4 ảnh nhỏ/);
+            assert.deepEqual(await cover.locator('canvas').evaluate(canvas => {
+                const ctx = canvas.getContext('2d');
+                return [[60,60], [60,760], [650,60], [1100,60], [650,760], [1100,760]]
+                    .map(([x,y]) => ctx.getImageData(x,y,1,1).data[0]);
+            }), [202,202,82,64,217,144]);
+            await page.locator('#back-button').click();
             await page.locator('[data-layout="mosaic"]').click();
             await page.locator('#next-button').click();
             await page.locator('[data-template="landscape"]').click();

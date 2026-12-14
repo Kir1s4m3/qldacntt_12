@@ -19,11 +19,17 @@ export function layouts(frame) {
     ];
 }
 
+export function framePattern(frame, layout, template) {
+    const options = layouts(frame);
+    const base = options.find(item => item.id === layout) || options.find(item => item.id === 'standard');
+    return frame === 'grid' && base.id === 'standard' && template === 'landscape'
+        ? { ...base, slots: 5, cover: true } : base;
+}
+
 // The picker, print preview and exported PNG all use these same slot coordinates.
 export function drawFrame(canvas, { frame, layout, template, count, color = '#ffffff',
     caption = '', images = [], printShots = [], mode = 'photos', filter = 'none' }) {
-    const options = layouts(frame);
-    const pattern = options.find(item => item.id === layout) || options.find(item => item.id === 'standard');
+    const pattern = framePattern(frame, layout, template);
     const wide = template === 'landscape';
     const shortEdge = frame === 'grid' ? 960 : 480;
     canvas.width = wide ? 1440 : shortEdge;
@@ -37,8 +43,9 @@ export function drawFrame(canvas, { frame, layout, template, count, color = '#ff
     ctx.strokeRect(7, 7, width - 14, height - 14);
     if (mode === 'size') return;
 
-    const columns = wide ? pattern.slots / pattern.columns : pattern.columns;
-    const rows = pattern.slots / columns;
+    const gridSlots = pattern.slots - (pattern.cover ? 1 : 0);
+    const columns = wide ? gridSlots / pattern.columns : pattern.columns;
+    const rows = gridSlots / columns;
     if (mode === 'layout') {
         ctx.beginPath();
         for (let col = 1; col < columns; col++) {
@@ -57,12 +64,19 @@ export function drawFrame(canvas, { frame, layout, template, count, color = '#ff
 
     const margin = 24;
     const gap = 10;
-    const cellW = (width - 2 * margin - (columns - 1) * gap) / columns;
-    const cellH = (height - 118 - margin - (rows - 1) * gap) / rows;
+    const gridHeight = height - 118 - margin;
+    const coverWidth = pattern.cover ? Math.round((width - 2 * margin - gap) * 0.42) : 0;
+    const gridLeft = pattern.cover ? margin + coverWidth + gap : margin;
+    const smallW = (width - gridLeft - margin - (columns - 1) * gap) / columns;
+    const smallH = (gridHeight - (rows - 1) * gap) / rows;
     ctx.textAlign = 'center';
     for (let i = 0; i < pattern.slots; i++) {
-        const x = margin + (i % columns) * (cellW + gap);
-        const y = margin + Math.floor(i / columns) * (cellH + gap);
+        const cover = pattern.cover && i === 0;
+        const index = pattern.cover ? i - 1 : i;
+        const cellW = cover ? coverWidth : smallW;
+        const cellH = cover ? gridHeight : smallH;
+        const x = cover ? margin : gridLeft + (index % columns) * (cellW + gap);
+        const y = cover ? margin : margin + Math.floor(index / columns) * (cellH + gap);
         const shot = printShots[i] ?? i % count;
         const img = images[shot];
         if (img) {

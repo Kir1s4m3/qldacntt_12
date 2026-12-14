@@ -186,7 +186,7 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
                 ],
                 'packages' => [
                     ['id' => 'strip', 'package_code' => 'STRIP_4', 'frame_code' => 'strip', 'name' => 'Khung nhỏ', 'description' => '4 khoảnh khắc', 'price' => 80000, 'included_copies' => 2, 'max_copies' => 8, 'extra_copy_price' => 20000, 'capture_count' => 4, 'deliver_shots' => true],
-                    ['id' => 'grid', 'package_code' => 'GRID_4', 'frame_code' => 'grid', 'name' => 'Khung lớn', 'description' => '4 khoảnh khắc', 'price' => 100000, 'included_copies' => 2, 'max_copies' => 8, 'extra_copy_price' => 20000, 'capture_count' => 4, 'deliver_shots' => true],
+                    ['id' => 'grid', 'package_code' => 'GRID_4', 'frame_code' => 'grid', 'name' => 'Khung lớn', 'description' => '5 khoảnh khắc', 'price' => 100000, 'included_copies' => 2, 'max_copies' => 8, 'extra_copy_price' => 20000, 'capture_count' => 5, 'deliver_shots' => true],
                     ['id' => 'final_only', 'package_code' => 'FINAL_ONLY', 'frame_code' => 'final_only', 'name' => 'Chỉ ảnh ghép', 'description' => '1 ảnh ghép', 'price' => 60000, 'included_copies' => 2, 'max_copies' => 8, 'extra_copy_price' => 20000, 'capture_count' => 4, 'deliver_shots' => false],
                 ],
             ];
@@ -226,7 +226,7 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
                 'filter_code' => (string) $p['p_filter_code'],
                 'filter_name' => 'Classic',
                 'css_filter' => 'none',
-                'capture_count' => 4,
+                'capture_count' => $pkgCode === 'GRID_4' ? 5 : 4,
                 'deliver_shots' => $pkgs[$pkgCode]['deliver_shots'],
                 'expires_at' => $expiresAt,
             ];

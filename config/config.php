@@ -38,7 +38,8 @@ return [
         [
             'id' => 'grid',
             'name' => 'Khung lớn',
-            'description' => '4 khoảnh khắc · 10 × 15 cm',
+            'description' => '5 khoảnh khắc · 10 × 15 cm',
+            'capture_count' => 5,
             'price' => 100000,
         ],
     ],

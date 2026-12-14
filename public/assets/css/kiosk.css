@@ -291,7 +291,8 @@
     margin: 8px 0 16px;
 }
 .print-shots button {
-    width: 21%;
+    flex: 1;
+    min-width: 0;
     padding: 2px;
     border: 2px solid transparent;
     background: white;
@@ -546,6 +547,9 @@
     grid-template-columns: repeat(4, 1fr);
     gap: 10px;
     margin-top: 25px;
+}
+.gallery-thumbnails:has(> :nth-child(5)) {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 .gallery-thumbnails img {
     width: 100%;

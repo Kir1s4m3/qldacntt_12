@@ -74,7 +74,7 @@ final class FixtureServiceClient extends SupabaseServiceClient
                 ],
                 'packages' => [
                     ['id' => 'strip', 'package_code' => 'STRIP_4', 'frame_code' => 'strip', 'name' => 'Dải ảnh', 'description' => '4 khoảnh khắc', 'price' => 70000, 'included_copies' => 2, 'max_copies' => 8, 'extra_copy_price' => 20000, 'capture_count' => 4, 'deliver_shots' => true],
-                    ['id' => 'grid', 'package_code' => 'GRID_4', 'frame_code' => 'grid', 'name' => 'Khung lớn', 'description' => '4 khoảnh khắc', 'price' => 100000, 'included_copies' => 2, 'max_copies' => 8, 'extra_copy_price' => 20000, 'capture_count' => 4, 'deliver_shots' => true],
+                    ['id' => 'grid', 'package_code' => 'GRID_4', 'frame_code' => 'grid', 'name' => 'Khung lớn', 'description' => '5 khoảnh khắc', 'price' => 100000, 'included_copies' => 2, 'max_copies' => 8, 'extra_copy_price' => 20000, 'capture_count' => 5, 'deliver_shots' => true],
                 ],
             ];
         }
@@ -319,7 +319,7 @@ if ($path === '/' || $path === '/index.php') {
         ],
         'frames' => [
             ['id' => 'strip', 'package_code' => 'STRIP_4', 'frame_code' => 'strip', 'name' => 'Dải ảnh', 'description' => '4 khoảnh khắc', 'price' => 70000, 'included_copies' => 2, 'max_copies' => 8, 'extra_copy_price' => 20000, 'capture_count' => 4, 'deliver_shots' => true],
-            ['id' => 'grid', 'package_code' => 'GRID_4', 'frame_code' => 'grid', 'name' => 'Khung lớn', 'description' => '4 khoảnh khắc', 'price' => 100000, 'included_copies' => 2, 'max_copies' => 8, 'extra_copy_price' => 20000, 'capture_count' => 4, 'deliver_shots' => true],
+            ['id' => 'grid', 'package_code' => 'GRID_4', 'frame_code' => 'grid', 'name' => 'Khung lớn', 'description' => '5 khoảnh khắc', 'price' => 100000, 'included_copies' => 2, 'max_copies' => 8, 'extra_copy_price' => 20000, 'capture_count' => 5, 'deliver_shots' => true],
         ],
         'extra_copy_price' => 20000,
         'vnpay_configured' => true,

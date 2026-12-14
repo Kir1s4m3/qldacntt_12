@@ -175,7 +175,7 @@ if (serverData.mode === 'auth') {
     const hasCapture = Boolean(
         isPhoto(result?.strip) &&
             Array.isArray(result.photos) &&
-            result.photos.length === 4 &&
+            [4, 5].includes(result.photos.length) &&
             result.photos.every(isPhoto)
     );
     const sample = 'assets/images/sample-friends.jpg';

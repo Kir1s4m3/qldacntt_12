@@ -37,7 +37,7 @@ Migration 007 tổng hợp các lần thanh toán thành công theo thời đi�
 
 1. **Danh mục & Giá (`camera_filters`, `packages`, `package_prices`):**
    - Sắc ảnh: `classic`, `mono`, `film`.
-   - Gói tiêu chuẩn: `STRIP_4` (**Khung nhỏ**, 80.000 đ sau migration 008, gồm 2 bản in) và `GRID_4` (**Khung lớn**, 100.000 đ, gồm 2 bản in); thêm mỗi bản in 20.000 đ, tối đa 8 bản, chụp 4 ảnh (`deliver_shots = true` → 5 vị trí `final` + `shot_1..4`). Các gói mẫu cũ (`DEMO_STANDARD`, `DEMO_FINAL`) được giữ nguyên bản ghi và chuyển `is_active = false`.
+   - Gói tiêu chuẩn: `STRIP_4` (**Khung nhỏ**, 80.000 đ sau migration 008, gồm 2 bản in) và `GRID_4` (**Khung lớn**, 100.000 đ, gồm 2 bản in); thêm mỗi bản in 20.000 đ, tối đa 8 bản, khung nhỏ chụp 4 ảnh, khung lớn chụp 5 ảnh sau migration 009. Các gói mẫu cũ (`DEMO_STANDARD`, `DEMO_FINAL`) được giữ nguyên bản ghi và chuyển `is_active = false`.
    - Backend là nguồn xác định giá duy nhất; `service_orders` lưu snapshot gói, bộ lọc và giá tại thời điểm tạo đơn.
 2. **Định danh Kiosk (`kiosk_tokens`, `booths.operational_status`):**
    - Chủ/Quản lý cấp mã kích hoạt một lần từ Admin; CSDL chỉ lưu SHA-256 (`kiosk_tokens`), trình duyệt Kiosk lưu token trong cookie `HttpOnly` (`photorain_kiosk`). Không tin `booth_id` do frontend gửi.
@@ -54,7 +54,7 @@ Migration 007 tổng hợp các lần thanh toán thành công theo thời đi�
 ### 1. Quy tắc bàn giao ảnh
 
 - Giữ tám Use Case hiện có. Bổ sung **lỗi lưu và đồng bộ** vào UC02, **tra cứu, xử lý QR lỗi và cấp lại liên kết** vào UC03. Dùng màn hình Staff/Admin hiện có theo quyền.
-- Mặc định cho gói hiện tại là **5 tệp khách được nhận** gồm 4 ảnh chụp lẻ và 1 ảnh ghép. Số bản **in** không làm thay đổi số tệp điện tử. Bốn ảnh lẻ là ảnh khách đang được phép tải trên Gallery, không mặc định thu thêm ảnh webcam thô.
+- Khách nhận 1 ảnh ghép và 4 ảnh lẻ với khung nhỏ hoặc 5 ảnh lẻ với khung lớn. Số bản **in** không làm thay đổi số tệp điện tử. Các ảnh lẻ là ảnh khách đang được phép tải trên Gallery, không mặc định thu thêm ảnh webcam thô.
 - Khi tạo lượt, backend chốt danh sách ảnh được nhận theo gói. Nếu sau này có gói chỉ giao ảnh ghép, bộ ảnh đó hoàn tất ở **1/1**. Bản chụp trung gian của gói này chỉ giữ tạm để ghép và phục hồi.
 - Giữ các tệp khách được nhận trong bucket private `customer-photos` **7 ngày kể từ lúc bộ ảnh lần đầu đủ tệp**. Cấp lại QR không gia hạn. Bộ ảnh chưa hoàn tất được đưa vào danh sách cần xử lý, không tự đánh dấu đã giao.
 
