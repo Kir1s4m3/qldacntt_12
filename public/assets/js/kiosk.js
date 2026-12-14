@@ -355,8 +355,12 @@ function frameScreen() {
             id: pattern.id, name: '0' + (i + 1), label: pattern.slots / pattern.columns + ' hàng, ' + pattern.columns + ' cột',
         }));
     } else {
-        choices = templates.map(item => framePattern(state.frame, state.layout, item.id).cover
-            ? { ...item, name: '1 ảnh lớn + 4 ảnh nhỏ' } : item);
+        const mosaic = state.frame === 'grid' && state.layout === 'mosaic';
+        choices = templates
+            .filter(item => !mosaic || item.id !== 'landscape')
+            .map(item => framePattern(state.frame, state.layout, item.id).cover
+                ? { ...item, name: '1 ảnh lớn + 4 ảnh nhỏ' } : item);
+        if (!choices.some(item => item.id === state.template)) state.template = choices[0].id;
     }
     content.innerHTML = `<header class="frame-heading"><h1>${titles[stage]}</h1>
         ${stage ? `<p>${e(sizeName(size))} - <b>${money(size.price)}/khung</b></p>` : ''}</header>
@@ -364,9 +368,10 @@ function frameScreen() {
             const selected = choice.id === state[field];
             return `<button type="button" class="choice-card frame-choice ${selected ? 'selected' : ''}"
                 data-${field}="${e(choice.id)}" aria-pressed="${selected}"
-                ${choice.label ? `aria-label="${choice.name}, ${choice.label}"` : ''}>
+                ${stage === 2 ? `aria-label="${e(choice.name)}"` : choice.label ? `aria-label="${choice.name}, ${choice.label}"` : ''}>
                 <span class="choice-check" aria-hidden="true">✓</span>
-                <span class="frame-paper"><canvas aria-hidden="true"></canvas></span><strong>${e(choice.name)}</strong>
+                <span class="frame-paper"><canvas aria-hidden="true"></canvas></span>
+                ${stage === 2 ? '' : `<strong>${e(choice.name)}</strong>`}
                 ${choice.note ? '<small>' + e(choice.note) + '</small>' : ''}</button>`;
         }).join('') + '</div>';
     if (stage === 2) {
@@ -376,14 +381,14 @@ function frameScreen() {
         } else if (pattern.slots < captureCount()) {
             content.insertAdjacentHTML('beforeend', `<p class="selection-tip">Sau khi chụp, bạn chọn ${pattern.slots} trong ${captureCount()} ảnh để in.</p>`);
         }
-        const index = templates.findIndex(item => item.id === state.template);
+        const index = choices.findIndex(item => item.id === state.template);
         content.insertAdjacentHTML('beforeend', `<div class="template-pager">
             <button class="button button-outline" aria-label="Mẫu trước" data-offset="-1">‹</button>
-            <span>${index + 1} / ${templates.length}</span>
+            <span>${index + 1} / ${choices.length}</span>
             <button class="button button-outline" aria-label="Mẫu sau" data-offset="1">›</button></div>`);
         content.querySelectorAll('[data-offset]').forEach(button => {
             button.onclick = () => {
-                state.template = templates[(index + Number(button.dataset.offset) + templates.length) % templates.length].id;
+                state.template = choices[(index + Number(button.dataset.offset) + choices.length) % choices.length].id;
                 render();
                 content.querySelector(`[data-offset="${button.dataset.offset}"]`).focus();
             };

@@ -238,7 +238,7 @@
     max-width: 660px;
     margin: auto;
 }
-.frame-template {
+.frame-template:has(> :nth-child(3)) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     max-width: 980px;
 }
@@ -261,6 +261,9 @@
     align-items: center;
     justify-content: center;
     margin-bottom: 16px;
+}
+.frame-template .frame-paper {
+    margin-bottom: 0;
 }
 .frame-paper canvas {
     width: auto;
@@ -705,14 +708,11 @@
     .frame-choice small {
         padding: 4px 10px;
     }
-    .frame-template .frame-paper {
+    .frame-template:has(> :nth-child(3)) .frame-paper {
         height: 37vw;
     }
-    .frame-template canvas {
+    .frame-template:has(> :nth-child(3)) canvas {
         max-height: 37vw;
-    }
-    .frame-template strong {
-        min-height: 2.6em;
     }
     .split-step {
         grid-template-columns: 1fr;

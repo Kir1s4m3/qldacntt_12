@@ -148,3 +148,5 @@ Không sửa trực tiếp hai tệp DOCX trong Phase 4; bổ sung các điểm 
 - Chạm khung chỉ đánh dấu lựa chọn. Nhấn “Tiếp tục” để xem hai mẫu trắng. Khung lớn → 2×2 → “1 ảnh lớn + 4 ảnh nhỏ” dùng ảnh đầu bên trái và bốn ảnh tiếp theo bên phải.
 - Migration 009 và database/install.sql cập nhật gói GRID_4 lên 5 lần chụp cho đơn mới. Giá giữ nguyên 100.000 ₫. Mẫu 2×2 dọc chọn 4 trong 5 ảnh, mẫu 3×3 lặp lại ảnh theo số trên ô.
 - Kiểm thử Edge giả lập hai kích thước, vị trí 5 ô và quy trình chụp. PGlite xác nhận đơn khung lớn có 6 tệp gồm 5 ảnh lẻ và ảnh ghép, cài đặt mới bằng một tệp thành công. Chưa cập nhật Supabase thật.
+
+- Màn “Chọn 1 frame” ẩn tên dưới mẫu, giữ hướng dẫn số ảnh, giá khung và nhãn cho trình đọc màn hình. Khung lớn 3×3 chỉ còn hai mẫu dọc. Mẫu ngang 1 lớn + 4 nhỏ vẫn có ở 2×2. Đã kiểm tra chuyển mẫu và quay lại trên Edge với dịch vụ giả lập.
