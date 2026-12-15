@@ -188,7 +188,7 @@ async function run() {
         for (const job of refreshed.prints) delete job.simulated;
         fs.writeFileSync(stateFile, JSON.stringify(refreshed));
         const oldRow = page.locator('.print-jobs tr', {hasText:'PR-OLD'});
-        await page.getByText(/migration 010/).waitFor({timeout:16000});
+        await page.getByText(/Chưa nhận được kết quả in/).waitFor({timeout:16000});
         assert.deepEqual(await oldRow.locator('button').allTextContents(), ['Báo lỗi']);
         assert.equal(await page.locator('.print-dialog').count(), 2);
         // Inventory page: Owner adds shared catalog item with supply_kind, Manager cannot see global catalog form

@@ -2,7 +2,7 @@
             <thead><tr><th>Đơn / Lượt</th><th>Máy chụp</th><th>Trạng thái</th><th>Số bản</th><th>Thao tác</th></tr></thead>
             <tbody>
             <?php if ($printJobs && !array_key_exists('simulated', $printJobs[0])): ?>
-                <tr><td colspan="5" class="print-error">Máy chủ chưa trả kết quả mô phỏng in. Quản trị viên cần kiểm tra migration 010.</td></tr>
+                <tr><td colspan="5" class="print-error">Chưa nhận được kết quả in. Vui lòng liên hệ quản trị viên để kiểm tra.</td></tr>
             <?php endif ?>
             <?php if (!$printJobs): ?>
                 <tr><td colspan="5" class="muted">Chưa có lệnh in nào tại cơ sở.</td></tr>

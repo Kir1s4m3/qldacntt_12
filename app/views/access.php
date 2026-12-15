@@ -190,7 +190,6 @@ $formatCollectionStatus = static function (array $col): array {
             <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
             <button class="button button-outline button-small" style="width:100%;" name="action" value="logout">Đăng xuất</button>
         </form>
-        <div class="sidebar-note">Chế độ Auth thực tế.<br>Phân quyền theo cơ sở.</div>
     </div>
 </aside>
 
@@ -257,9 +256,8 @@ $formatCollectionStatus = static function (array $col): array {
         <?php if ($page === 'overview'): ?>
             <div class="page-heading">
                 <div>
-                    <span class="eyebrow">PHASE 3–5 · VẬN HÀNH CƠ SỞ</span>
+                    <span class="eyebrow">VẬN HÀNH CƠ SỞ</span>
                     <h1>Tổng quan · <?= e((string) $currentBranch['name']) ?></h1>
-                    <p>Số liệu trực tiếp từ Supabase theo phạm vi cơ sở và vai trò được phân công.</p>
                 </div>
             </div>
             <div class="stats-grid overview-stats">
@@ -277,7 +275,7 @@ $formatCollectionStatus = static function (array $col): array {
                         <small>Cập nhật từ Kiosk &amp; kỹ thuật</small>
                     </div>
                     <div class="stat-card">
-                        <span>Sự cố đang mở (UC04)</span>
+                        <span>Sự cố đang mở</span>
                         <strong><?= $openIncidentsCount ?></strong>
                         <small>Phiếu chưa đóng tại cơ sở</small>
                     </div>
@@ -294,16 +292,6 @@ $formatCollectionStatus = static function (array $col): array {
                         <small>Cảnh báo đối soát VNPay</small>
                     </div>
                 <?php endif ?>
-            </div>
-            <div class="panel" style="padding:1.25rem 1.5rem;">
-                <h2 style="margin-bottom:0.75rem;">Tình trạng kết nối phân hệ</h2>
-                <ul style="margin:0;padding-left:1.2rem;line-height:1.8;">
-                    <li><strong>Phase 2 (Auth &amp; RBAC):</strong> Đã kết nối Supabase Auth, PHP Session &amp; RLS.</li>
-                    <li><strong>Phase 3 (Danh mục, Kiosk, VNPay Sandbox &amp; cấp lượt):</strong> Đã kết nối backend &amp; kiểm tra điều kiện máy/vật tư.</li>
-                    <li><strong>Phase 4 (Storage private, IndexedDB &amp; Gallery QR):</strong> Đã tích hợp <code>customer-photos</code> &amp; khóa chống ghi đè đồng thời.</li>
-                    <li><strong>Phase 5 (Cơ sở/Phòng/Thiết bị, UC04, Kho vật tư/Phụ kiện, In ấn &amp; Media Library):</strong> Đã kết nối PostgreSQL RPC &amp; bucket private <code>media-library</code>.</li>
-                    <li>Phân ca, chấm công và duyệt lương tại mục Ca làm &amp; tiền lương.</li>
-                </ul>
             </div>
         <?php endif ?>
 
@@ -597,14 +585,14 @@ $formatCollectionStatus = static function (array $col): array {
         <?php if ($page === 'incidents' && $canIncidents): ?>
             <div class="page-heading">
                 <div>
-                    <span class="eyebrow">UC04 · QUY TRÌNH SỰ CỐ &amp; BẢO TRÌ</span>
+                    <span class="eyebrow">QUY TRÌNH SỰ CỐ &amp; BẢO TRÌ</span>
                     <h1>Báo cáo và xử lý sự cố thiết bị</h1>
                     <p>Ghi nhận sự cố bảo toàn nguyên vẹn đơn/ảnh khách hàng, tiếp nhận phân công kỹ thuật, cập nhật xử lý và kiểm tra điều kiện đưa máy về Sẵn sàng.</p>
                 </div>
             </div>
 
             <div class="panel" style="padding:1.25rem 1.5rem;">
-                <h2>Ghi nhận sự cố mới (UC04)</h2>
+                <h2>Ghi nhận sự cố mới</h2>
                 <form method="post" class="management-form incident-form">
                     <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                     <input type="hidden" name="branch" value="<?= e($site) ?>">
@@ -646,7 +634,7 @@ $formatCollectionStatus = static function (array $col): array {
                 <div class="table-scroll">
                     <table>
                         <thead>
-                            <tr><th>Máy / Thiết bị</th><th>Mức độ &amp; Mô tả</th><th>Nhân sự</th><th>Trạng thái</th><th>Xử lý UC04</th></tr>
+                            <tr><th>Máy / Thiết bị</th><th>Mức độ &amp; Mô tả</th><th>Nhân sự</th><th>Trạng thái</th><th>Xử lý</th></tr>
                         </thead>
                         <tbody>
                             <?php if (!$incidentsList): ?>
@@ -743,7 +731,7 @@ $formatCollectionStatus = static function (array $col): array {
                 <div>
                     <span class="eyebrow">KHO VẬT TƯ &amp; PHỤ KIỆN CƠ SỞ</span>
                     <h1>Quản lý tồn kho, biến động &amp; phụ kiện</h1>
-                    <p>Tách biệt kho cơ sở với giấy/mực trong máy. Mọi biến động dùng PostgreSQL transaction nguyên tử, không cho xuất vượt tồn và không thể sửa/xóa lịch sử.</p>
+                    <p>Tồn kho tại cơ sở được tính riêng với giấy và mực đã nạp vào máy.</p>
                 </div>
             </div>
 
@@ -960,9 +948,9 @@ $formatCollectionStatus = static function (array $col): array {
         ?>
             <div class="page-heading">
                 <div>
-                    <span class="eyebrow">KHO TƯ LIỆU MEDIA PRIVATE · BUCKET MEDIA-LIBRARY</span>
+                    <span class="eyebrow">KHO TƯ LIỆU</span>
                     <h1>Quản lý thư mục và tư liệu Media</h1>
-                    <p>Tư liệu được lưu tách biệt tại bucket private <code>media-library</code>, không trộn với ảnh khách hàng (<code>customer-photos</code>).</p>
+                    <p>Tư liệu được lưu riêng với ảnh khách hàng.</p>
                 </div>
             </div>
 
@@ -1126,7 +1114,7 @@ $formatCollectionStatus = static function (array $col): array {
         <?php if ($page === 'photos' && $canPhotoSupport): ?>
             <div class="page-heading">
                 <div>
-                    <span class="eyebrow">UC02 &amp; UC03 · HỖ TRỢ ẢNH KHÁCH HÀNG</span>
+                    <span class="eyebrow">HỖ TRỢ ẢNH KHÁCH HÀNG</span>
                     <h1>Tra cứu bộ ảnh khách &amp; Cấp lại QR</h1>
                     <p>Tìm theo mã đơn, mã giao dịch, mã lượt chụp hoặc thời gian chụp tại cơ sở. Đối chiếu chứng từ trước khi cấp lại QR.</p>
                 </div>
@@ -1224,7 +1212,7 @@ $formatCollectionStatus = static function (array $col): array {
                                 </table>
                             </div>
 
-                            <h3 style="margin-top:1.25rem;">2. Trạng thái từng vị trí tệp (Storage)</h3>
+                            <h3 style="margin-top:1.25rem;">2. Trạng thái từng tệp ảnh</h3>
                             <div class="table-scroll">
                                 <table>
                                     <thead><tr><th>Vị trí</th><th>Trạng thái</th><th>Định dạng / Dung lượng</th><th>Xác minh</th></tr></thead>
@@ -1280,7 +1268,7 @@ $formatCollectionStatus = static function (array $col): array {
                                 <button class="button button-primary" name="action" value="reissue_qr">Thu hồi link cũ &amp; Cấp lại QR</button>
                             </form>
 
-                            <h3 style="margin-top:1.25rem;">4. Nhật ký cấp lại (Audit Logs)</h3>
+                            <h3 style="margin-top:1.25rem;">4. Nhật ký cấp lại mã QR</h3>
                             <?php if (empty($collectionDetail['audit_logs'])): ?>
                                 <p class="muted">Chưa có lần cấp lại QR nào.</p>
                             <?php else: ?>
@@ -1449,15 +1437,15 @@ $formatCollectionStatus = static function (array $col): array {
         <?php if ($page === 'accounts' && $isOwner): ?>
             <div class="page-heading">
                 <div>
-                    <span class="eyebrow">PHASE 2 &amp; 4 · QUẢN TRỊ QUYỀN</span>
+                    <span class="eyebrow">QUẢN TRỊ QUYỀN</span>
                     <h1>Quản lý tài khoản nhân viên</h1>
-                    <p>Gán vai trò theo cơ sở, cấp quyền hỗ trợ ảnh khách (UC03) cho nhân viên trực ca và khóa quyền khi nhân sự nghỉ việc.</p>
+                    <p>Gán vai trò theo cơ sở, cấp quyền hỗ trợ ảnh khách cho nhân viên trực ca và khóa quyền khi nhân sự nghỉ việc.</p>
                 </div>
             </div>
             <div class="panel">
                 <div class="table-scroll">
                     <table>
-                        <thead><tr><th>Email</th><th>Vai trò</th><th>Trạng thái</th><th>Hỗ trợ ảnh (UC03)</th></tr></thead>
+                        <thead><tr><th>Email</th><th>Vai trò</th><th>Trạng thái</th><th>Hỗ trợ ảnh</th></tr></thead>
                         <tbody>
                             <?php foreach ($accounts as $account): ?>
                                 <tr>
@@ -1542,7 +1530,7 @@ $formatCollectionStatus = static function (array $col): array {
         <?php endif ?>
     </main>
     <footer class="admin-footer">
-        Photo Rain Studio <span>Phase 5 · Vận hành, UC04, Kho vật tư &amp; Media Library</span>
+        Photo Rain Studio
     </footer>
 </div>
 <script>

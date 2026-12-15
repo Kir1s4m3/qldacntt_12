@@ -250,7 +250,7 @@ final class AccessController
                             'employee_email' => (string) ($_POST['email'] ?? ''),
                             'enabled' => (($_POST['enabled'] ?? '0') === '1'),
                         ]);
-                        $message = 'Đã cập nhật quyền hỗ trợ ảnh khách (UC03).';
+                        $message = 'Đã cập nhật quyền hỗ trợ ảnh khách.';
                     }
 
                     // --- Phase 3 management actions ---
@@ -454,7 +454,7 @@ final class AccessController
                             'p_summary' => (string) ($_POST['summary'] ?? ''),
                             'p_pause_booth' => isset($_POST['pause_booth']),
                         ]);
-                        $message = 'Đã mở phiếu báo sự cố thiết bị (UC04).';
+                        $message = 'Đã mở phiếu báo sự cố thiết bị.';
                     }
                     if ($action === 'claim_incident') {
                         $client->rpc('claim_booth_incident', $token, [
@@ -758,7 +758,7 @@ final class AccessController
 
                 // Phase 2 compatibility / Phase 6 shift preview.
                 try {
-                    $sections['Ca làm (Phase 6)'] = array_column($client->select('staff_shifts', [
+                    $sections['Ca làm'] = array_column($client->select('staff_shifts', [
                         'select' => 'starts_at',
                         'branch_id' => 'eq.' . $site,
                         'order' => 'starts_at.desc',

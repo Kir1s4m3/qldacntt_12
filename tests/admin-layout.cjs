@@ -9,6 +9,7 @@ module.exports = async function checkAdminLayout(page, artifacts) {
         const name = new URL(url).searchParams.get('page');
         await page.goto(url);
         await page.locator('.admin-main').waitFor({timeout:4000});
+        assert.doesNotMatch(await page.locator('body').innerText(), /Tình trạng kết nối phân hệ|\b(?:Phase|UC|migration)\s*\d/i);
         if (name === 'accounts' || name === 'incidents') {
             const option = page.locator('.submit-options input[type=checkbox]');
             await option.check();
