@@ -1006,7 +1006,7 @@ th {
     margin-top: 12px;
     gap: 14px;
 }
-.card-form > :is(.button:last-child, .account-actions) {
+.card-form > :is(.button:last-child, .account-actions, .submit-options) {
     margin-top: auto;
 }
 .management-form, .control-pair, .supply-controls, .account-actions {
@@ -1019,9 +1019,45 @@ th {
     margin-top: 12px;
 }
 .panel-form {
+    margin: 18px clamp(12px, 2cqi, 22px);
+    padding: clamp(14px, 2cqi, 22px);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: #fcfafb;
+    gap: 16px;
+}
+.form-heading {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
     margin: 0;
-    border-top: 1px solid var(--line);
-    padding: 18px 20px;
+    font-size: 1rem;
+}
+.form-heading::before {
+    content: '';
+    width: 4px;
+    height: 18px;
+    border-radius: 4px;
+    background: var(--brand);
+}
+.access-workspace :is(.panel-form, .equipment-section, .incident-form, .card-form) input:not([type=hidden], [type=checkbox]) {
+    border-radius: 14px;
+    border: 1px solid #dcd5db;
+    padding-inline: 14px;
+    background: white;
+}
+.access-workspace :is(.panel-form, .equipment-section, .equipment-actions, .submit-options) .button {
+    border-radius: 14px;
+    min-height: 44px;
+}
+.equipment-section > .button {
+    background: var(--brand-soft);
+    border-color: #ebcfd6;
+    color: var(--brand-dark);
+}
+.equipment-section > .button:hover {
+    background: #f2dfe4;
 }
 .control-pair {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1053,8 +1089,56 @@ th {
 .incident-form, .stock-catalogue {
     grid-template-columns: repeat(4, minmax(0, 1fr));
 }
-.incident-summary {
-    grid-column: span 2;
+.incident-summary, .submit-options {
+    grid-column: 1 / -1;
+}
+.submit-options {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+}
+.submit-options label {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 8px 14px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: #fcfafb;
+    font-size: .875rem;
+    cursor: pointer;
+}
+.submit-options label:has(:checked) {
+    background: var(--brand-soft);
+    border-color: #dbadb7;
+    color: var(--brand-dark);
+}
+.submit-options input[type=checkbox] {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    flex: none;
+    accent-color: var(--brand);
+    cursor: pointer;
+}
+@container (min-width: 360px) and (max-width: 450px) {
+    .submit-options {
+        gap: 10px;
+    }
+    .submit-options .button, .submit-options label {
+        padding-inline: 12px;
+        font-size: .875rem;
+    }
+}
+@container (max-width: 359px) {
+    .submit-options > * {
+        width: 100%;
+        justify-content: center;
+    }
 }
 .stock-catalogue .button {
     grid-column: 1 / -1;
@@ -1070,10 +1154,10 @@ th {
 .media-filters {
     grid-template-columns: repeat(4, minmax(0, 1fr)) max-content;
 }
-.access-workspace :is(td, .equipment-card) input:not([type=hidden],[type=checkbox],.field input),
+.access-workspace :is(td, .equipment-card) input:not([type=hidden],[type=checkbox],:where(.field input)),
 .access-workspace form:has(> [name=accessory_code]) > input:not([type=hidden]) {
     border: 1px solid var(--line);
-    border-radius: 9px;
+    border-radius: 14px;
     padding: 8px 10px;
     min-height: 40px;
     font-size: .875rem;
@@ -1082,6 +1166,10 @@ th {
 .access-workspace .equipment-card form > :is(input,select),
 .access-workspace .supply-controls > * {
     width: 100%;
+}
+.access-workspace .equipment-card .equipment-section > :is(select, input) {
+    min-height: 46px;
+    padding-inline: 14px;
 }
 .access-workspace .overview-stats {
     display: flex;
@@ -1208,9 +1296,6 @@ th {
     .panel > .management-form,
     .media-file-fields {
         grid-template-columns: minmax(0, 1fr);
-    }
-    .incident-summary {
-        grid-column: auto;
     }
     .management-form .button {
         justify-self: stretch;

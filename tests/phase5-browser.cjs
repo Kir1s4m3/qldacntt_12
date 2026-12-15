@@ -133,6 +133,7 @@ async function run() {
         await page.locator('input[name="concept"]').fill('Pink Mirror');
         await page.locator('button[value="upsert_booth"]').click();
         await page.locator('.equipment-card', { hasText: 'Máy chụp K03' }).waitFor();
+        await page.locator('.equipment-grid').screenshot({path:path.join(artifacts,'layout-two-booths.png')});
 
         // Compare the action columns for failed and successful simulated print jobs.
         const fixture = JSON.parse(fs.readFileSync(stateFile, 'utf8'));

@@ -9,6 +9,13 @@ module.exports = async function checkAdminLayout(page, artifacts) {
         const name = new URL(url).searchParams.get('page');
         await page.goto(url);
         await page.locator('.admin-main').waitFor({timeout:4000});
+        if (name === 'accounts' || name === 'incidents') {
+            const option = page.locator('.submit-options input[type=checkbox]');
+            await option.check();
+            assert.ok(await option.evaluate(el => new FormData(el.form).has(el.name)));
+            await option.uncheck();
+            assert.ok(await option.evaluate(el => !new FormData(el.form).has(el.name)));
+        }
         if (name === 'operations') assert.ok(await page.locator('button:has-text("Phân ca")').count());
         for (const width of [1920, 1440, 1280, 1024, 768, 390]) {
             await page.setViewportSize({width, height:900});
@@ -20,6 +27,22 @@ module.exports = async function checkAdminLayout(page, artifacts) {
                 const problems = [];
                 const rect = el => el.getBoundingClientRect();
                 if (document.documentElement.scrollWidth > innerWidth + 1) problems.push('page overflow');
+                for (const form of document.querySelectorAll('.management-form.panel-form')) {
+                    const panel = rect(form.parentElement);
+                    const box = rect(form);
+                    if (box.left-panel.left < 12 || panel.right-box.right < 12 || form.scrollWidth > form.clientWidth+1)
+                        problems.push('form spacing '+form.className);
+                }
+                for (const group of document.querySelectorAll('.submit-options')) {
+                    const button = rect(group.querySelector('button'));
+                    const label = rect(group.querySelector('label'));
+                    if ((button.right > label.left && button.bottom > label.top) || (innerWidth>=1280 && label.left<button.right))
+                        problems.push('checkbox order '+group.innerText);
+                }
+                for (const input of document.querySelectorAll('.equipment-section [name=note], .panel-form .field input')) {
+                    if (parseFloat(getComputedStyle(input).borderRadius)<12 || rect(input).height<44)
+                        problems.push('input style '+input.name);
+                }
                 for (const select of document.querySelectorAll('.admin-workspace select:not([multiple])')) {
                     if (parseFloat(getComputedStyle(select).borderTopLeftRadius) < rect(select).height / 2)
                         problems.push('square select '+select.name);

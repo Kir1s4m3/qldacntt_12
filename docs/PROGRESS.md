@@ -189,4 +189,5 @@ Không sửa trực tiếp hai tệp DOCX trong Phase 4; bổ sung các điểm 
 - Căn hàng ô nhập, bộ lọc và nút thao tác. Điều chỉnh thanh chọn cơ sở, cuộn menu khi màn hình thấp và chuyển biểu mẫu sang một cột khi thiếu chiều ngang.
 - Màn hình hoàn tất lượt chụp không có nút xuất PNG cục bộ. Trang nhận ảnh vẫn cho tải ảnh ghép và từng ảnh riêng. Kiosk và thư viện tải phiên bản JavaScript theo thời điểm sửa tệp.
 - Cân lại thẻ Tổng quan, bộ lọc và thẻ phòng chụp, hai bảng kho và biểu mẫu lương. Bo tròn ô chọn và danh sách mở trên trình duyệt hỗ trợ giao diện chọn tùy chỉnh.
+- Theo 5 ảnh chụp ngày 15/12, đã bo viền phần kiểm tra máy, thêm khoảng đệm cho biểu mẫu thiết bị và danh mục kho. Nút gửi phiếu và lưu phân quyền đứng trước ô tích. Màn hình hẹp xếp nút trên ô tích. URL CSS có phiên bản theo thời điểm sửa tệp để hạn chế dùng lại kiểu hiển thị cũ.
 - Đã kiểm tra trên Edge với dữ liệu giả lập. Lệnh `node tests/phase5-browser.cjs --layout` kiểm tra 11 trang quản lý ở 1920, 1440, 1280, 1024, 768 và 390 px, gồm vị trí nút, khoảng trống bên phải và độ bo góc ô chọn. Các bài kiểm thử trình duyệt Phase 4 và Phase 5 kiểm tra thư viện ảnh và thao tác quản trị.

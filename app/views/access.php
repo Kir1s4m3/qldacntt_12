@@ -421,12 +421,12 @@ $formatCollectionStatus = static function (array $col): array {
                                     <label class="field">Giấy thực tế <input type="number" min="0" name="paper_remaining" value="<?= $paper ?>"></label>
                                     <label class="field">Mực (%) <input type="number" min="0" max="100" name="ink_remaining_percent" value="<?= $ink ?>"></label>
                                 </div>
-                                <select name="next_status">
+                                <select name="next_status" aria-label="Trạng thái máy sau kiểm tra">
                                     <option value="ready" <?= $b['operational_status'] === 'ready' ? 'selected' : '' ?>>Sẵn sàng</option>
                                     <option value="maintenance" <?= $b['operational_status'] === 'maintenance' ? 'selected' : '' ?>>Bảo trì</option>
                                     <option value="disabled" <?= $b['operational_status'] === 'disabled' ? 'selected' : '' ?>>Tạm khóa</option>
                                 </select>
-                                <input required name="note" placeholder="Nội dung kiểm tra kỹ thuật...">
+                                <input required name="note" aria-label="Nội dung kiểm tra kỹ thuật" placeholder="Nội dung kiểm tra kỹ thuật">
                                 <button class="button button-outline button-small" name="action" value="record_booth_inspection">Lưu kiểm tra</button>
                             </form>
 
@@ -564,6 +564,7 @@ $formatCollectionStatus = static function (array $col): array {
                 </div>
                 <?php if ($canManageBooths): ?>
                     <form method="post" class="management-form equipment-form panel-form">
+                        <h3 class="form-heading">Thêm thiết bị mới</h3>
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="equipment">
@@ -633,8 +634,10 @@ $formatCollectionStatus = static function (array $col): array {
                         </select>
                     </label>
                     <label class="field incident-summary">Mô tả sự cố * <input required name="summary" placeholder="VD: Kẹt giấy máy in giữa ca, không ảnh hưởng ảnh số"></label>
-                    <label><input type="checkbox" name="pause_booth"> Tạm chuyển máy sang Bảo trì</label>
-                    <button class="button button-primary" name="action" value="open_incident">Gửi phiếu sự cố</button>
+                    <div class="submit-options">
+                        <button class="button button-primary" name="action" value="open_incident">Gửi phiếu sự cố</button>
+                        <label><input type="checkbox" name="pause_booth"> Tạm chuyển máy sang Bảo trì</label>
+                    </div>
                 </form>
             </div>
 
@@ -833,6 +836,7 @@ $formatCollectionStatus = static function (array $col): array {
                 </div>
                 <?php if ($isOwner): ?>
                     <form method="post" class="management-form panel-form stock-catalogue">
+                        <h3 class="form-heading">Danh mục mặt hàng</h3>
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="inventory">
@@ -1497,8 +1501,10 @@ $formatCollectionStatus = static function (array $col): array {
                                 <option value="<?= e($code) ?>"><?= e($label) ?></option>
                             <?php endforeach ?>
                         </select></label>
-                        <label><input type="checkbox" name="locked"> Khóa quyền tại cơ sở</label>
-                        <button class="button button-primary" name="action" value="account">Lưu phân quyền</button>
+                        <div class="submit-options">
+                            <button class="button button-primary" name="action" value="account">Lưu phân quyền</button>
+                            <label><input type="checkbox" name="locked"> Khóa quyền tại cơ sở</label>
+                        </div>
                     </form>
                 </div>
                 <div class="panel" style="padding:1.5rem;">
