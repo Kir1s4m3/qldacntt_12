@@ -38,7 +38,11 @@ async function run() {
         assert.match(staff.html,/Nhân viên trực ca/);
         assert.match(staff.html,/2026-12-11T09:00:00Z/);
         assert.match((await send('/staff.php?page=operations')).html,/Lịch làm và chấm công/);
-        assert.match((await send('/staff.php?page=finance')).html,/1 giao dịch đã thanh toán/);
+        const finance = (await send('/staff.php?page=finance')).html;
+        assert.match(finance,/1 giao dịch đã thanh toán/);
+        assert.match(finance,/Xác nhận chốt ca/);
+        assert.doesNotMatch(finance,/name="(declared|reason|vnpay_total)"/);
+        assert.equal((await send('/staff.php?page=finance',{action:'reconcile_revenue',csrf:csrf(staff.html)})).status,403);
         assert.equal((await send('/staff.php?page=operations',{action:'review_payroll',csrf:csrf(staff.html)})).status,403);
         assert.equal((await send('/admin.php')).status,403);
         assert.equal((await send('/staff.php?branch=other')).status,403);

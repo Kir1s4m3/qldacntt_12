@@ -169,12 +169,24 @@ async function run() {
         }, { timeout: 12000 });
         // Session is still 'step 6' with #handoff-sync-btn visible; reload now recovers lost QR via recover_lost_qr=true!
         expectedErrorPath = null;
+        await page.route('**/api/kiosk/finalize-session.php', async route => {
+            const response = await route.fetch();
+            const json = await response.json();
+            assert.equal(json.print_job.status, 'printed');
+            json.print_job.status = 'queued';
+            await route.fulfill({ response, json });
+        }, { times: 1 });
         await page.reload();
         await page.waitForFunction(() => {
             const badge = document.querySelector('#sync-badge');
             return badge && badge.textContent.includes('Đã lưu đủ 5/5 ảnh');
         }, { timeout: 15000 });
         await page.locator('#download-qr svg').waitFor();
+        assert.match(await page.locator('#print-notice').innerText(), /Lệnh in đang chờ/);
+        const originalLink = await page.locator('#qr-note a').getAttribute('href');
+        await page.locator('#print-notice').filter({hasText:'Đã mô phỏng in'}).waitFor({timeout:12000});
+        assert.equal(await page.locator('#qr-note a').getAttribute('href'), originalLink);
+        assert.equal(await page.locator('#download-strip').count(), 0);
         assert.match(await page.locator('#print-notice').innerText(), /Đã mô phỏng in 2 bản/);
         const galleryHref = await page.locator('#qr-note a').getAttribute('href');
         assert.ok(galleryHref && galleryHref.includes('gallery?token='));
@@ -252,6 +264,25 @@ async function run() {
         assert.equal(imgsLoaded, true, 'All Gallery images must load cleanly from Storage signed URLs');
         const overflow = await mobilePage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
         assert.equal(overflow, false, 'Mobile Gallery must not overflow horizontally');
+
+        // Render the demo gallery with browser-only photos using the same gallery module.
+        await mobilePage.evaluate(() => {
+            const canvas = document.createElement('canvas');
+            sessionStorage.setItem('photorain.gallery', JSON.stringify({
+                strip:canvas.toDataURL(), photos:Array(4).fill(canvas.toDataURL('image/jpeg')),
+                camera:'Classic', frame:'Strip'
+            }));
+        });
+        await mobilePage.route('**/gallery-demo', route => route.fulfill({
+            contentType:'text/html',
+            body:'<div id="gallery-content"></div><script type="module" src="/assets/js/gallery.js"></script>'
+        }));
+        await mobilePage.goto(origin + '/gallery-demo');
+        await mobilePage.locator('.gallery-thumbnails img').first().waitFor({timeout:5000});
+        assert.equal(await mobilePage.locator('#download-gallery').count(),0);
+        const download = mobilePage.waitForEvent('download');
+        await mobilePage.locator('.gallery-thumbnails a').first().click();
+        assert.equal((await download).suggestedFilename(),'photo-rain-1.jpg');
 
         // Invalid token Gallery check (zero sample image!)
         await mobilePage.goto(`${origin}/gallery?token=invalid`);

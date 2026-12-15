@@ -170,7 +170,8 @@ final class AccessController
                     || (in_array($action, ['save_staff_profile','review_payroll'], true) && $role !== 'owner')
                     || (in_array($action, ['schedule_shift','assign_salary_policy','prepare_payroll'], true)
                         && !in_array($role, ['owner','manager'], true))
-                    || ($action === 'close_revenue' && !$canOps)
+                    || (in_array($action, ['close_revenue', 'resume_print_job'], true) && !$canOps)
+                    || ($action === 'reconcile_revenue' && !in_array($role, ['owner','manager'], true))
                     || !$pageAllowed
                     || (in_array($action, $ownerOnlyActions, true) && (!$admin || $role !== 'owner'))
                     || (in_array($action, $managerAdminActions, true) && (!$admin || !in_array($role, ['owner', 'manager'], true)))
@@ -183,6 +184,16 @@ final class AccessController
                     throw new RuntimeException('Access denied');
                 }
 
+                if ($page === 'orders' && $_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['print_table'])) {
+                    try {
+                        $printJobs = self::printJobs($client, $token, $site);
+                        require __DIR__ . '/../views/partials/print-table.php';
+                    } catch (Throwable $ignored) {
+                        http_response_code(503);
+                    }
+                    return true;
+                }
+
                 // Perform POST action wrapped cleanly so domain exceptions report gracefully without wiping GET data.
                 try {
                     $workActions = [
@@ -192,7 +203,8 @@ final class AccessController
                         'assign_salary_policy' => ['employee','effective','base','hourly','criterion','bonus'],
                         'prepare_payroll' => ['employee','first_day','last_day','kpi_met'],
                         'review_payroll' => ['entry','approve','note'],
-                        'close_revenue' => ['starts','ends','declared','reason'],
+                        'close_revenue' => ['starts','ends','reason'],
+                        'reconcile_revenue' => ['closure','vnpay_total','reason'],
                     ];
                     if (isset($workActions[$action])) {
                         $params = ['site'=>$site];
@@ -201,13 +213,22 @@ final class AccessController
                             if (!is_string($value)) throw new InvalidArgumentException('Giá trị không hợp lệ.');
                             if (in_array($field, ['starts','ends'], true)) {
                                 $value = self::localTimestamp($value);
+                            } elseif ($field === 'vnpay_total') {
+                                $value = filter_var($value, FILTER_VALIDATE_INT, ['options'=>['min_range'=>0]]);
+                                if ($value === false) throw new InvalidArgumentException('Số tiền trên báo cáo VNPay phải là số nguyên không âm.');
+                            } elseif ($field === 'reason') {
+                                $value = trim($value);
                             } elseif (in_array($field, ['leaving','kpi_met','approve'], true)) {
                                 $value = $value === '1';
                             }
                             $params[$field] = $value;
                         }
                         $client->rpc($action, $token, $params);
-                        $message = 'Đã ghi nhận.';
+                        $message = match ($action) {
+                            'close_revenue' => 'Đã chốt ca theo các giao dịch thanh toán thành công.',
+                            'reconcile_revenue' => 'Đã lưu kết quả đối soát VNPay.',
+                            default => 'Đã ghi nhận.',
+                        };
                     }
                     // --- Phase 2 owner actions ---
                     if ($action === 'account') {
@@ -546,6 +567,19 @@ final class AccessController
                         ]);
                         $message = 'Đã cập nhật đơn vị phụ kiện.';
                     }
+                    if ($action === 'resume_print_job') {
+                        $result = $client->rpc('resume_print_job', $token, [
+                            'site' => $site,
+                            'p_print_job_id' => (string) ($_POST['print_job_id'] ?? ''),
+                        ]);
+                        if (($result['status'] ?? '') === 'printed') {
+                            $message = 'Đã mô phỏng in ' . (int) $result['printed_copies'] . ' bản.';
+                        } else {
+                            $errorMessage = $message = empty($result['ok'])
+                                ? 'Không thể xử lý lệnh. Kiểm tra thanh toán, số ảnh đã lưu và hạn lưu ảnh.'
+                                : 'Chưa in đủ ảnh. Kiểm tra lịch sử in, máy và vật tư.';
+                        }
+                    }
                     if ($action === 'report_print_issue') {
                         $printed = filter_var($_POST['printed_copies'] ?? null, FILTER_VALIDATE_INT);
                         $wasted = filter_var($_POST['wasted_copies'] ?? null, FILTER_VALIDATE_INT);
@@ -857,10 +891,7 @@ final class AccessController
                 }
                 if ($canOps && $page === 'orders') {
                     try {
-                        $printJobs = $client->rpc('list_branch_print_jobs', $token, [
-                            'site' => $site,
-                            'p_status' => ($ps = trim((string) ($_GET['pstatus'] ?? ''))) !== '' ? $ps : null,
-                        ]);
+                        $printJobs = self::printJobs($client, $token, $site);
                     } catch (Throwable $ignored) {
                         $printJobs = [];
                     }
@@ -963,12 +994,23 @@ final class AccessController
         return $date->format(DATE_ATOM);
     }
 
+    private static function printJobs(SupabaseClient $client, string $token, string $site): array
+    {
+        return $client->rpc('list_branch_print_jobs', $token, [
+            'site' => $site,
+            'p_status' => ($ps = trim((string) ($_GET['pstatus'] ?? ''))) !== '' ? $ps : null,
+        ]);
+    }
+
     private static function friendlyError(Throwable $error): string
     {
         if ($error instanceof InvalidArgumentException) {
             return $error->getMessage();
         }
         $msg = $error->getMessage();
+        if (str_contains($msg, 'resume_print_job')) {
+            return 'Không xử lý được lệnh in. Hãy kiểm tra các migration 010 và 012 trên máy chủ.';
+        }
         foreach ([
             'branch_unavailable' => 'Cơ sở đang bảo trì hoặc đóng cửa. Chủ cơ sở cần chuyển cơ sở sang Đang hoạt động trước khi mở máy.',
             'booth_has_blocking_incident' => 'Máy còn phiếu sự cố mức Cao hoặc Nghiêm trọng. Vào Sự cố & bảo trì để xử lý và đóng phiếu trước khi mở máy.',
@@ -982,9 +1024,12 @@ final class AccessController
             'Payroll overlap or frozen'=>'Kỳ lương bị trùng hoặc đã gửi duyệt.',
             'Split period'=>'Hãy tách kỳ tại ngày thay đổi chính sách.',
             'Return reason required'=>'Nhập lý do trả lại bảng lương.',
-            'Discrepancy reason required'=>'Nhập giải trình khi thực thu khác số hệ thống.',
+            'Payment issue reason required'=>'Ca có giao dịch bất thường. Kiểm tra danh sách và nhập giải trình trước khi chốt.',
+            'Discrepancy reason required'=>'Cần giải trình khi tổng tiền trên VNPay khác doanh thu đã chốt.',
+            'Shift not assigned'=>'Hãy chọn đúng thời gian ca được phân công.',
+            'Already reconciled'=>'Ca này đã được đối soát.',
             'Closing overlap'=>'Khoảng thời gian đã giao với một ca được chốt.',
-            'Invalid closing interval'=>'Kiểm tra thời gian kết thúc ca và số tiền thực thu.',
+            'Invalid closing interval'=>'Chỉ có thể chốt ca đã kết thúc.',
         ] as $code=>$hint) {
             if (str_contains($msg,$code)) return $hint;
         }

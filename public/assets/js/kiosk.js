@@ -1,4 +1,4 @@
-import { money, escapeHtml as e, toast, initDialogs, drawQr, download } from './shared.js';
+import { money, escapeHtml as e, toast, initDialogs, drawQr } from './shared.js';
 import { drawFrame, framePattern, layouts, templates } from './kiosk-frame.js';
 import * as idb from './kiosk-idb.js';
 
@@ -1358,6 +1358,9 @@ async function syncSessionToCloud() {
 
         state.sync = { ...(state.sync || {}), ...finData };
         if (finData.complete && (finData.gallery_url || finData.link_already_exists)) {
+            if (finData.print_job?.status === 'queued') {
+                watchQueuedPrint(state.sessionCode, content.querySelector('#print-notice'));
+            }
             await idb.deleteSession(state.sessionCode);
             config.active_session = null;
             if (config.booth_info) {
@@ -1372,6 +1375,41 @@ async function syncSessionToCloud() {
         if (state.step === 6) {
             updateSyncStatusDom();
         }
+    }
+}
+
+async function watchQueuedPrint(code, notice) {
+    const active = () => notice?.isConnected && state.sessionCode === code && state.sync?.print_job?.status === 'queued';
+    while (active()) {
+        await new Promise(resolve => setTimeout(resolve, 5000));
+        if (!active()) return;
+        if (document.hidden) continue;
+        try {
+            const response = await fetch(`api/kiosk/session-progress.php?session_code=${encodeURIComponent(code)}`, { cache: 'no-store' });
+            if (response.status === 401 || response.status === 404) return;
+            if (!response.ok) continue;
+            const progress = await response.json();
+            if (active() && progress.ok && progress.session_code === code && progress.print_job) {
+                state.sync.print_job = progress.print_job;
+                showPrintResult(notice, progress.print_job, true);
+            }
+        } catch {
+            // Keep the existing QR available while the status request is offline.
+        }
+    }
+}
+
+function showPrintResult(notice, job, complete) {
+    if (job?.status === 'printed') {
+        notice.textContent = `Đã mô phỏng in ${job.printed_copies ?? job.requested_copies} bản. Chưa kết nối máy in vật lý.`;
+    } else if (job?.status === 'failed' || job?.status === 'partial') {
+        notice.textContent = 'Ảnh chưa in đủ. Vui lòng báo nhân viên và cung cấp mã đơn để được hỗ trợ.';
+    } else if (complete) {
+        notice.textContent = job?.status === 'queued'
+            ? 'Lệnh in đang chờ. Vui lòng đưa mã đơn cho nhân viên để xử lý. Bạn vẫn có thể quét QR nhận ảnh.'
+            : 'Chưa nhận được kết quả in. Vui lòng đưa mã đơn cho nhân viên kiểm tra.';
+    } else {
+        notice.textContent = 'Ảnh sẽ được in mô phỏng sau khi lưu đủ bộ ảnh.';
     }
 }
 
@@ -1417,16 +1455,7 @@ function updateSyncStatusDom() {
         stageText.textContent = parts.join(' · ') + (state.syncError ? ` · Lỗi: ${state.syncError}` : '');
     }
 
-    if (printNotice) {
-        const pj = sync.print_job;
-        if (pj?.status === 'printed') {
-            printNotice.textContent = `Đã mô phỏng in ${pj.requested_copies} bản. Chưa kết nối máy in vật lý.`;
-        } else if (pj?.status === 'failed' || pj?.status === 'partial') {
-            printNotice.textContent = 'Ảnh chưa in đủ. Vui lòng báo nhân viên và cung cấp mã đơn để được hỗ trợ.';
-        } else {
-            printNotice.textContent = complete ? 'Lệnh in đang chờ xử lý.' : 'Ảnh sẽ được in mô phỏng sau khi lưu đủ bộ ảnh.';
-        }
-    }
+    if (printNotice) showPrintResult(printNotice, sync.print_job, complete);
 
     if (qrTarget && qrNote) {
         if (complete && sync.gallery_url) {
@@ -1478,9 +1507,7 @@ async function finishScreen() {
                         <div class="qr-box" id="download-qr"></div>
                         <p class="demo-label">Bản local: mở trang nhận ảnh trên cùng trình duyệt.</p>
                         <div class="payment-actions">
-                            <button id="download-strip" class="button button-primary" disabled>
-                                Tải ảnh PNG</button
-                            ><a class="button button-outline" href="gallery">Mở trang nhận ảnh</a>
+                            <a class="button button-primary" href="gallery" hidden>Mở trang nhận ảnh</a>
                         </div>
                     </div>
                 </div>
@@ -1505,13 +1532,11 @@ async function finishScreen() {
             };
             try {
                 sessionStorage.setItem('photorain.gallery', JSON.stringify(result));
+                drawQr(content.querySelector('#download-qr'), new URL('gallery', location.href).href);
+                content.querySelector('a[href="gallery"]').hidden = false;
             } catch {
-                toast('Bộ nhớ trình duyệt đã đầy. Bạn vẫn có thể tải ảnh trực tiếp tại đây.');
+                toast('Không thể lưu bộ ảnh trên trình duyệt để mở trang nhận ảnh.');
             }
-            drawQr(content.querySelector('#download-qr'), new URL('gallery', location.href).href);
-            const button = content.querySelector('#download-strip');
-            button.disabled = false;
-            button.onclick = () => download(result.strip, 'photo-rain.png');
         } catch {
             toast('Chưa ghép được ảnh. Vui lòng thử lại.');
         }
@@ -1536,9 +1561,6 @@ async function finishScreen() {
                     <div class="qr-box" id="download-qr">Đang xử lý...</div>
                     <p id="qr-note" class="demo-label" style="margin-top:10px;"></p>
                     <div class="payment-actions" style="margin-top:12px;">
-                        <button id="download-strip" class="button button-outline" disabled>
-                            Xuất ảnh PNG cục bộ
-                        </button>
                         <button id="retry-sync-btn" class="button button-primary" type="button">
                             Thử đồng bộ lại
                         </button>
@@ -1548,7 +1570,7 @@ async function finishScreen() {
                     </div>
                 </div>
             </div>
-            <div class="notice" id="print-notice" style="margin-top:18px;"></div>
+            <div class="notice" id="print-notice" role="status" style="margin-top:18px;"></div>
             <button id="new-session" class="button button-primary" style="margin-top:16px" disabled>
                 Bắt đầu lượt chụp mới
             </button>
@@ -1577,12 +1599,6 @@ async function finishScreen() {
         } else {
             state.missingLocalData = true;
             state.syncError = 'Không còn ảnh nguồn trên máy chụp để dựng lại ảnh ghép.';
-        }
-
-        const dlBtn = content.querySelector('#download-strip');
-        if (state.finalPreviewUrl) {
-            dlBtn.disabled = false;
-            dlBtn.onclick = () => download(state.finalPreviewUrl, `${state.order?.order_code || 'photo-rain'}.png`);
         }
     } catch {
         state.syncError = 'Chưa ghép hoặc lưu tạm được ảnh thành phẩm.';

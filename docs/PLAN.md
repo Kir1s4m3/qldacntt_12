@@ -10,7 +10,7 @@
 | **Phase 4** | Photobooth và Storage | Chụp ảnh thật, lưu tạm IndexedDB, upload lên bucket private `customer-photos` trên Supabase Storage, kiểm tra đối chiếu tệp và phục hồi khi mất mạng (UC02), tra cứu và cấp lại QR/Signed URL ngắn hạn có audit (UC03). |
 | **Phase 5** | Quản lý vận hành | Kết nối backend cho quản lý cơ sở, phòng chụp, thiết bị, tồn kho vật tư/phụ kiện (`inventory_items`, `stock_movements`), ngưỡng tồn/hư hỏng và kho tư liệu Media (`media_assets`). |
 | **Phase 6** | Quản lý nhân sự | Phân ca làm việc (`staff_shifts`), chống trùng ca toàn hệ thống, chấm công (`attendance`), chính sách lương/KPI và duyệt bảng lương (`payroll_entries`). |
-| **Phase 7** | Quản lý tài chính | Đối chiếu doanh thu thực tế theo giao dịch đã thanh toán, chốt ca (`shift_closures`), chống chốt trùng và báo cáo tổng hợp. |
+| **Phase 7** | Quản lý tài chính | Chốt ca theo giao dịch đã thanh toán, chống chốt trùng và yêu cầu giải trình khi có bất thường. Quản lý hoặc chủ cơ sở đối soát VNPay riêng với số đã chốt và giải trình khoản lệch. |
 | **Phase 8** | Hoàn thiện | Tích hợp đầu cuối, kiểm thử bảo mật và tải thực tế, rà soát UI/UX, cập nhật hoàn chỉnh tài liệu PTTKHT/QLDA cuối kỳ và bàn giao. |
 
 ### Triển khai Phase 6 và 7
@@ -129,6 +129,7 @@ Migration 007 tổng hợp các lần thanh toán thành công theo thời đi�
    - `load_booth_supplies()` đối chiếu đúng `supply_kind` (`paper`/`ink`), tỷ lệ quy đổi hợp lý và idempotency key chống nạp trùng khi retry.
 4. **Liên kết vật tư in (`print_jobs`):**
    - Từ migration 010, chỉ mô phỏng in khi đơn đã thanh toán và bộ ảnh hoàn tất. Mỗi lượt có tối đa một lệnh đầu tiên. Máy sẵn sàng và đủ vật tư thì ghi `printed` và trừ theo định mức đúng một lần. Nếu máy không sẵn sàng hoặc thiếu vật tư, ghi `failed`, giữ nguyên vật tư và vẫn cấp QR ảnh.
+   - Migration 012 cho phép chủ cơ sở, quản lý và nhân viên xử lý từng lệnh còn chờ thuộc cơ sở khi ảnh còn hạn và đủ bộ. Kiosk và lịch sử in tự đọc lại trạng thái. Không chạy hàng loạt lệnh cũ khi nâng cấp.
    - Nhân viên dùng `report_print_issue` để báo in thiếu hoặc hỏng kèm lý do. Chỉ hoàn vật tư cho bản chưa in. `request_reprint` kiểm tra quyền, đơn đã thanh toán và ảnh thành phẩm còn hạn, yêu cầu lý do, chống tạo lệnh lặp bằng mã yêu cầu. Chưa kết nối máy in vật lý.
 5. **Kho tư liệu Media riêng (`media_folders`, `media_assets`, `storage_cleanup_jobs`, bucket private `media-library`):**
    - Tách hoàn toàn bucket `media-library` (private) khỏi `customer-photos`.

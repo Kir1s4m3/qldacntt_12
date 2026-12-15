@@ -194,7 +194,7 @@ $formatCollectionStatus = static function (array $col): array {
     </div>
 </aside>
 
-<div class="admin-workspace">
+<div class="admin-workspace access-workspace">
     <header class="admin-topbar">
         <div class="topbar-title">
             <button id="menu-toggle" type="button" class="button button-quiet button-small" aria-label="Mở menu" aria-expanded="false">
@@ -203,7 +203,7 @@ $formatCollectionStatus = static function (array $col): array {
             <span>Photo Rain <span class="muted">/</span> <?= e($navItems[$page][0]) ?></span>
         </div>
         <div class="topbar-right">
-            <form method="get" style="display:flex;gap:8px;align-items:center;">
+            <form method="get" class="branch-switch">
                 <input type="hidden" name="page" value="<?= e($page) ?>">
                 <label class="sr-only" for="branch-select">Cơ sở</label>
                 <select id="branch-select" class="control" name="branch">
@@ -317,10 +317,10 @@ $formatCollectionStatus = static function (array $col): array {
             </div>
 
             <?php if ($isOwner): ?>
-                <div class="dashboard-grid">
+                <div class="dashboard-grid paired-cards">
                     <div class="panel" style="padding:1.25rem 1.5rem;">
                         <h2>Cập nhật cơ sở đang chọn</h2>
-                        <form method="post" style="display:grid;gap:0.7rem;margin-top:0.75rem;">
+                        <form method="post" class="card-form">
                             <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                             <input type="hidden" name="branch" value="<?= e($site) ?>">
                             <input type="hidden" name="page" value="equipment">
@@ -341,7 +341,7 @@ $formatCollectionStatus = static function (array $col): array {
                     </div>
                     <div class="panel" style="padding:1.25rem 1.5rem;">
                         <h2>Thêm cơ sở mới (Owner)</h2>
-                        <form method="post" style="display:grid;gap:0.7rem;margin-top:0.75rem;">
+                        <form method="post" class="card-form">
                             <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                             <input type="hidden" name="branch" value="<?= e($site) ?>">
                             <input type="hidden" name="page" value="equipment">
@@ -415,7 +415,7 @@ $formatCollectionStatus = static function (array $col): array {
                                 <?php if ($errorMessage !== '' && $action === 'record_booth_inspection' && ($_POST['booth_id'] ?? '') === $b['booth_id']): ?>
                                     <p class="notice" role="alert"><?= e($errorMessage) ?></p>
                                 <?php endif ?>
-                                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                                <div class="control-pair">
                                     <label class="field">Giấy thực tế <input type="number" min="0" name="paper_remaining" value="<?= $paper ?>"></label>
                                     <label class="field">Mực (%) <input type="number" min="0" max="100" name="ink_remaining_percent" value="<?= $ink ?>"></label>
                                 </div>
@@ -447,7 +447,7 @@ $formatCollectionStatus = static function (array $col): array {
                                             </option>
                                         <?php endforeach ?>
                                     </select>
-                                    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+                                    <div class="supply-controls">
                                         <input type="number" min="1" max="100" name="warehouse_qty" value="1" title="SL xuất kho">
                                         <select name="target_kind">
                                             <option value="paper">+ Giấy (tờ)</option>
@@ -484,7 +484,7 @@ $formatCollectionStatus = static function (array $col): array {
             <?php if ($canManageBooths): ?>
                 <div class="panel" style="padding:1.25rem 1.5rem;">
                     <h2>Thêm phòng &amp; máy chụp mới</h2>
-                    <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:end;margin-top:0.75rem;">
+                    <form method="post" class="management-form equipment-form">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="equipment">
@@ -561,7 +561,7 @@ $formatCollectionStatus = static function (array $col): array {
                     </table>
                 </div>
                 <?php if ($canManageBooths): ?>
-                    <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;align-items:end;padding:1rem 1.25rem;border-top:1px solid var(--line);">
+                    <form method="post" class="management-form equipment-form panel-form">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="equipment">
@@ -602,7 +602,7 @@ $formatCollectionStatus = static function (array $col): array {
 
             <div class="panel" style="padding:1.25rem 1.5rem;">
                 <h2>Ghi nhận sự cố mới (UC04)</h2>
-                <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end;margin-top:0.75rem;">
+                <form method="post" class="management-form incident-form">
                     <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                     <input type="hidden" name="branch" value="<?= e($site) ?>">
                     <input type="hidden" name="page" value="incidents">
@@ -630,7 +630,7 @@ $formatCollectionStatus = static function (array $col): array {
                             <option value="critical">Nghiêm trọng (dừng máy)</option>
                         </select>
                     </label>
-                    <label class="field" style="grid-column:span 2;">Mô tả sự cố * <input required name="summary" placeholder="VD: Kẹt giấy máy in giữa ca, không ảnh hưởng ảnh số"></label>
+                    <label class="field incident-summary">Mô tả sự cố * <input required name="summary" placeholder="VD: Kẹt giấy máy in giữa ca, không ảnh hưởng ảnh số"></label>
                     <label><input type="checkbox" name="pause_booth"> Tạm chuyển máy sang Bảo trì</label>
                     <button class="button button-primary" name="action" value="open_incident">Gửi phiếu sự cố</button>
                 </form>
@@ -750,7 +750,7 @@ $formatCollectionStatus = static function (array $col): array {
             </div>
 
             <div class="panel" style="padding:1.25rem 1.5rem;">
-                <form method="get" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;">
+                <form method="get" class="management-form stock-filters">
                     <input type="hidden" name="branch" value="<?= e($site) ?>">
                     <input type="hidden" name="page" value="inventory">
                     <label class="field">Tìm SKU / Tên <input name="iq" value="<?= e((string) ($_GET['iq'] ?? '')) ?>" placeholder="Giấy in, Kính..."></label>
@@ -791,7 +791,7 @@ $formatCollectionStatus = static function (array $col): array {
                                         $moveIdempKey = bin2hex(random_bytes(16));
                                     ?>
                                         <td>
-                                            <form method="post" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                                            <form method="post" class="stock-movement">
                                                 <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                                                 <input type="hidden" name="branch" value="<?= e($site) ?>">
                                                 <input type="hidden" name="page" value="inventory">
@@ -818,8 +818,8 @@ $formatCollectionStatus = static function (array $col): array {
                                                 <?php else: ?>
                                                     <input type="hidden" name="direction" value="out">
                                                 <?php endif ?>
-                                                <input type="number" min="1" name="quantity" value="1" style="width:70px;">
-                                                <input name="note" placeholder="Lý do / ghi chú..." style="width:140px;">
+                                                <input type="number" min="1" name="quantity" value="1">
+                                                <input name="note" placeholder="Lý do / ghi chú...">
                                                 <button class="button button-outline button-small" name="action" value="record_stock_movement">Ghi nhận</button>
                                             </form>
                                         </td>
@@ -830,7 +830,7 @@ $formatCollectionStatus = static function (array $col): array {
                     </table>
                 </div>
                 <?php if ($isOwner): ?>
-                    <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;align-items:end;padding:1rem 1.25rem;border-top:1px solid var(--line);">
+                    <form method="post" class="management-form panel-form stock-catalogue">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="inventory">
@@ -859,7 +859,7 @@ $formatCollectionStatus = static function (array $col): array {
                     </form>
                 <?php endif ?>
                 <?php if ($canManageBooths && !empty($globalInventoryCatalog)): ?>
-                    <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;align-items:end;padding:1rem 1.25rem;border-top:1px solid var(--line);">
+                    <form method="post" class="management-form panel-form stock-settings">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="inventory">
@@ -960,10 +960,10 @@ $formatCollectionStatus = static function (array $col): array {
                 </div>
             </div>
 
-            <div class="dashboard-grid">
+            <div class="dashboard-grid paired-cards">
                 <div class="panel" style="padding:1.25rem 1.5rem;">
                     <h2>Tạo thư mục tư liệu</h2>
-                    <form method="post" style="display:grid;gap:0.75rem;margin-top:0.75rem;">
+                    <form method="post" class="card-form">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="media">
@@ -983,7 +983,7 @@ $formatCollectionStatus = static function (array $col): array {
 
                 <div class="panel" style="padding:1.25rem 1.5rem;">
                     <h2>Upload tệp tư liệu mới</h2>
-                    <form method="post" enctype="multipart/form-data" style="display:grid;gap:0.75rem;margin-top:0.75rem;">
+                    <form method="post" enctype="multipart/form-data" class="card-form">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="media">
@@ -996,7 +996,7 @@ $formatCollectionStatus = static function (array $col): array {
                             </select>
                         </label>
                         <label class="field">Tên tư liệu * <input required name="name" placeholder="VD: Overlay Giáng Sinh PNG"></label>
-                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                        <div class="control-pair media-file-fields">
                             <label class="field">Phân loại
                                 <select name="asset_kind">
                                     <option value="frame">Khung ảnh (frame)</option>
@@ -1015,7 +1015,7 @@ $formatCollectionStatus = static function (array $col): array {
             </div>
 
             <div class="panel" style="padding:1.25rem 1.5rem;">
-                <form method="get" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;">
+                <form method="get" class="management-form media-filters">
                     <input type="hidden" name="branch" value="<?= e($site) ?>">
                     <input type="hidden" name="page" value="media">
                     <label class="field">Thư mục
@@ -1127,7 +1127,7 @@ $formatCollectionStatus = static function (array $col): array {
             </div>
 
             <div class="panel" style="padding:1.25rem 1.5rem;">
-                <form method="get" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end;">
+                <form method="get" class="photo-search">
                     <input type="hidden" name="branch" value="<?= e($site) ?>">
                     <input type="hidden" name="page" value="photos">
                     <label class="field">Mã đơn / giao dịch / lượt chụp
@@ -1482,10 +1482,10 @@ $formatCollectionStatus = static function (array $col): array {
                     </table>
                 </div>
             </div>
-            <div class="dashboard-grid">
+            <div class="dashboard-grid paired-cards">
                 <div class="panel" style="padding:1.5rem;">
                     <h2>Gán vai trò tại cơ sở</h2>
-                    <form method="post" style="display:grid;gap:0.9rem;margin-top:1rem;">
+                    <form method="post" class="card-form">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="accounts">
@@ -1501,12 +1501,12 @@ $formatCollectionStatus = static function (array $col): array {
                 </div>
                 <div class="panel" style="padding:1.5rem;">
                     <h2>Khóa / mở khóa toàn hệ thống</h2>
-                    <form method="post" style="display:grid;gap:0.9rem;margin-top:1rem;">
+                    <form method="post" class="card-form">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="accounts">
                         <label class="field">Email nhân viên <input required name="email" type="email"></label>
-                        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                        <div class="account-actions">
                             <button class="button button-primary" name="action" value="lock">Khóa toàn hệ thống</button>
                             <button class="button button-outline" name="action" value="unlock">Mở khóa toàn hệ thống</button>
                         </div>

@@ -165,3 +165,28 @@ Không sửa trực tiếp hai tệp DOCX trong Phase 4; bổ sung các điểm 
 - Migration 010 thay bước xác nhận từng lệnh. Đơn đã thanh toán và lưu đủ ảnh được mô phỏng in tự động khi hoàn tất lượt. Máy lỗi hoặc thiếu vật tư không chặn cấp QR. Giữ nguyên lịch sử cũ khi nâng cấp.
 - Trang đơn hàng hiển thị lịch sử in, nút Báo lỗi và In lại. Các biểu mẫu chỉ mở khi cần. Báo lỗi lưu người báo và lý do, hoàn định mức cho bản chưa in, vẫn tính tờ hỏng. In lại có mã chống gửi trùng.
 - Đã thử PGlite, cài mới bằng database/install.sql, Edge giả lập thanh toán, phục hồi QR, báo lỗi và in lại ở giao diện quản lý. Không chạy migration trên Supabase thật. Chưa tích hợp máy in vật lý.
+
+## Nhận ảnh và tra cứu
+
+- Bỏ nút tải PNG cục bộ ở màn QR kiosk, giữ tải ảnh trong Gallery. Căn lại bộ lọc Tra cứu ảnh khách, bo tròn ô chọn dùng chung và danh sách mở trên trình duyệt hỗ trợ base-select.
+- Kiểm thử Edge với dữ liệu giả lập cho kiosk, QR, Gallery và quản lý. Kiểm tra bộ lọc ở 390, 1024 và 1440 px.
+
+- Phase 7 · Đổi nhãn nhập thực thu thành “Thực thu trong ca”, bỏ ký hiệu tiền tệ trên nhãn.
+
+## Phase 7 · Chốt ca tự động tính doanh thu và đối soát VNPay
+
+- Migration 011 giữ số khai báo cũ, bỏ nhập thực thu khi chốt, tổng hợp các giao dịch đã thanh toán và kiểm tra lịch phân công của nhân viên. Khi có cảnh báo chưa xử lý, hiển thị chi tiết và yêu cầu giải trình.
+- Quản lý và chủ cơ sở nhập tổng tiền từ báo cáo VNPay của ca đã chốt. Chỉ yêu cầu lý do nếu số tiền lệch. Kết quả lưu riêng cùng người đối soát và thời điểm, không ghi đè doanh thu đã chốt.
+- Đã kiểm tra PGlite gồm nâng cấp dữ liệu cũ, phân quyền, chốt và đối soát trùng, cài mới bằng install.sql. Đã kiểm tra HTTP và Edge với dịch vụ giả lập. Chưa áp dụng trên Supabase thật.
+
+## Khôi phục lệnh in đang chờ
+
+- Migration 012 bổ sung `resume_print_job` cho từng lệnh còn chờ. Kiểm tra cơ sở, thanh toán và bộ ảnh còn hạn, ghi nhật ký và dùng lại mô phỏng in của 010. Không tự chạy lại lịch sử.
+- Kiosk đọc lại lệnh chờ mỗi 5 giây, giữ nguyên QR. Bảng lịch sử in tự cập nhật mỗi 10 giây và có thao tác xử lý lệnh cũ.
+- Đã kiểm tra bằng PGlite với migration và install.sql, gồm gọi lặp, thiếu ảnh, sai cơ sở và máy in lỗi. Edge với dịch vụ giả lập đã kiểm tra QR, cập nhật trạng thái và xử lý lệnh qua trang quản trị. Chưa kiểm tra hoặc thay đổi Supabase thật.
+
+## Giao diện quản lý và thư viện ảnh cục bộ
+
+- Căn hàng ô nhập, bộ lọc và nút thao tác. Điều chỉnh thanh chọn cơ sở, cuộn menu khi màn hình thấp và chuyển biểu mẫu sang một cột khi thiếu chiều ngang.
+- Bỏ nút tải bộ ảnh PNG trong thư viện demo có ảnh chụp cục bộ. Giữ tải từng ảnh riêng và tải ảnh ghép từ liên kết QR của máy chủ.
+- Đã kiểm tra trên Edge với dữ liệu giả lập. Lệnh `node tests/phase5-browser.cjs --layout` kiểm tra 11 trang quản lý ở 1440, 1024, 768 và 390 px. Các bài kiểm thử trình duyệt Phase 4 và Phase 5 kiểm tra thư viện ảnh và thao tác quản trị.

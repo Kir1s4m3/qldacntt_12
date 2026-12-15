@@ -33,7 +33,7 @@ final class FixtureClient extends SupabaseClient
             return ['employees'=>[], 'shifts'=>[], 'payroll'=>[]];
         }
         if ($path === '/rest/v1/rpc/finance_report') {
-            return ['total'=>1500,'count'=>1,'anomalies'=>0];
+            return ['total'=>1500,'count'=>1,'anomalies'=>0,'can_close'=>true];
         }
         if (str_starts_with($path, '/rest/v1/staff_shifts?')) {
             return [['starts_at'=>'2026-12-11T09:00:00Z']];

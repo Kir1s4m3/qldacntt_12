@@ -41,16 +41,20 @@ async function run() {
             create policy broad_fixture on storage.objects for all using (true) with check (true);
         `);
 
-        await db.exec(readSql('schema.sql'));
-        await db.exec(readSql('rls.sql'));
-        await db.exec(readSql('seed.sql'));
-        await db.exec(readSql('migrations/001_phase3_services_payments.sql'));
-        await db.exec(readSql('migrations/002_phase4_photo_storage.sql'));
-        await db.exec(readSql('migrations/003_phase4_hardening.sql'));
-        await db.exec(readSql('migrations/004_phase5_operations.sql'));
-        await db.exec(readSql('migrations/005_phase5_hardening.sql'));
-
-        await db.exec(readSql('migrations/010_simulated_printing.sql'));
+        if (process.argv.includes('--install')) {
+            await db.exec(readSql('install.sql'));
+        } else {
+            await db.exec(readSql('schema.sql'));
+            await db.exec(readSql('rls.sql'));
+            await db.exec(readSql('seed.sql'));
+            await db.exec(readSql('migrations/001_phase3_services_payments.sql'));
+            await db.exec(readSql('migrations/002_phase4_photo_storage.sql'));
+            await db.exec(readSql('migrations/003_phase4_hardening.sql'));
+            await db.exec(readSql('migrations/004_phase5_operations.sql'));
+            await db.exec(readSql('migrations/005_phase5_hardening.sql'));
+            await db.exec(readSql('migrations/010_simulated_printing.sql'));
+            await db.exec(readSql('migrations/012_resume_print.sql'));
+        }
         const ownerId = '00000000-0000-4000-8000-000000000030';
         const managerId = '00000000-0000-4000-8000-000000000031';
         const staffId = '00000000-0000-4000-8000-000000000032';
@@ -132,7 +136,7 @@ async function run() {
         await asUser('service_role');
         const ord1 = (await one('select kiosk_create_order($1,$2,$3,$4::smallint,$5,$6,$7) as res', [tokA, 'classic', 'STRIP_4', 2, 'PR5-001', 'REF5-001', 15])).res;
         assert.equal(ord1.ok, true);
-        const ipn1 = (await one('select process_vnpay_ipn($1,$2,$3,$4,$5,$6,$7,$8) as res', ['REF5-001', 'VNP5001', 70000, 'TMN', '00', '00', 'NCB', '20261211120000'])).res;
+        const ipn1 = (await one('select process_vnpay_ipn($1,$2,$3,$4,$5,$6,$7,$8) as res', ['REF5-001', 'VNP5001', ord1.amount_vnd, 'TMN', '00', '00', 'NCB', '20261211120000'])).res;
         const sess1 = ipn1.session_code;
         await one('select kiosk_update_session_state($1,$2,$3)', [tokA, sess1, 'start']);
 
@@ -159,6 +163,27 @@ async function run() {
             const h = slot === 'shot_1' ? hashA : sha256(slot);
             assert.equal((await one('select kiosk_confirm_media_upload($1,$2,$3,$4,$5,$6) as res', [tokA, sess1, slot, 'image/png', 2048, h])).res.ok, true);
         }
+        // Reproduce pre-010 finalization, then recover the same job without a second charge.
+        await db.exec('reset role; begin');
+        const legacy = (await one('select _finalize_photo_delivery($1,$2,$3,$4,$5,true,false) as res',
+            [tokA,sess1,'#ffffff','Legacy',sha256('legacy')])).res;
+        assert.equal(legacy.print_job.status, 'queued');
+        const queued = (await one('select id from print_jobs where status=\'queued\'')).id;
+        const resume = async () => (await one('select resume_print_job($1,$2) as res',[branchDemo.id,queued])).res;
+        await db.exec('savepoint incomplete');
+        await db.query("update media_files set state='missing' where slot='final'");
+        await asUser('authenticated',staffId);
+        assert.equal((await resume()).error,'print_unavailable');
+        await db.exec('rollback to incomplete');
+        await asUser('authenticated',staffId);
+        assert.equal((await resume()).status,'printed');
+        assert.equal((await resume()).printed_copies,2);
+        assert.equal((await one('select list_branch_print_jobs($1) as res',[branchDemo.id])).res[0].status,'printed');
+        await db.exec('reset role');
+        assert.equal((await one('select paper_remaining from booths where id=$1',[boothA.id])).paper_remaining,98);
+        await db.exec('rollback');
+        await asUser('authenticated',otherOwnerId);
+        await assert.rejects(resume(), {code:'42501'});
         // A faulty printer must not block photo delivery. Roll back to test the success case too.
         await db.exec('reset role; begin');
         await db.query("update booth_devices set status='faulty' where id=$1", [prn.device_id]);
@@ -276,7 +301,7 @@ async function run() {
         await one('select upsert_booth_device($1,$2,$3,$4,$5,$6,$7,$8,$9)', [branchDemo.id, prn2.device_id, boothA.id, 'PRN-02', 'DNP', 'printer', null, 'faulty', 'Lỗi nhiệt']);
         await asUser('service_role');
         assert.equal((await one('select kiosk_retry_payment($1,$2,$3,$4) as res', [tokA, 'PR5-LATE', 'REF5-LATE-2', 15])).res.error, 'booth_device_unavailable');
-        const ipnLate = (await one('select process_vnpay_ipn($1,$2,$3,$4,$5,$6,$7,$8) as res', ['REF5-LATE', 'VNP5LATE', 70000, 'TMN', '00', '00', 'NCB', '20261211120500'])).res;
+        const ipnLate = (await one('select process_vnpay_ipn($1,$2,$3,$4,$5,$6,$7,$8) as res', ['REF5-LATE', 'VNP5LATE', ordLate.amount_vnd, 'TMN', '00', '00', 'NCB', '20261211120500'])).res;
         assert.equal(ipnLate.rsp_code, '00');
         assert.ok(ipnLate.session_code);
         assert.equal(ipnLate.booth_not_ready_reason, 'booth_device_unavailable');

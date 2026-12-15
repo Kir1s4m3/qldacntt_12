@@ -825,6 +825,17 @@ final class Phase5FixtureClient extends SupabaseClient
             }
             throw new RuntimeException('Print job not found');
         }
+        if ($fn === 'resume_print_job') {
+            $this->requireRole($state, $email, $site, ['owner', 'manager', 'staff']);
+            foreach ($state['prints'] as &$job) {
+                if ($job['id'] !== $p['p_print_job_id']) continue;
+                $job['status'] = 'printed';
+                $job['simulated'] = true;
+                $job['printed_copies'] = $job['requested_copies'];
+                return ['ok' => true] + $job;
+            }
+            throw new RuntimeException('Print job not found');
+        }
         if ($fn === 'request_reprint') {
             $this->requireRole($state, $email, $site, ['owner', 'manager', 'staff', 'technician']);
             if (!preg_match('/^[a-f0-9]{32}$/', $p['p_request_key'])) throw new RuntimeException('invalid_reprint');
@@ -957,6 +968,34 @@ final class Phase5FixtureClient extends SupabaseClient
             return ['ok' => true, 'id' => $a['id'], 'bucket' => 'media-library', 'object_path' => $a['object_path'], 'file_name' => $a['file_name'], 'mime_type' => $a['mime_type'], 'byte_size' => $a['byte_size'], 'sha256' => $a['sha256'], 'status' => $a['status']];
         }
 
+        if ($fn === 'workforce_summary') {
+            return ['employees'=>[['id'=>'demo','email'=>'staff@example.invalid']], 'shifts'=>[], 'payroll'=>[]];
+        }
+        if ($fn === 'finance_report') {
+            return [
+                'count'=>1, 'total'=>80000, 'can_close'=>true,
+                'anomalies'=>1, 'issues'=>[[
+                    'reference'=>'REF-001', 'type'=>'amount_mismatch',
+                    'expected'=>80000, 'received'=>70000, 'time'=>$p['starts'],
+                ]],
+                'closures'=>$state['finance_closures'] ?? [],
+            ];
+        }
+        if ($fn === 'close_revenue') {
+            if (isset($p['declared']) || empty($p['reason'])) throw new RuntimeException('Invalid closing data');
+            $state['finance_closures'] = [[
+                'id'=>'test-closure', 'starts_at'=>$p['starts'], 'ends_at'=>$p['ends'],
+                'paid_total_vnd'=>80000, 'note'=>$p['reason'],
+            ]];
+            return [];
+        }
+        if ($fn === 'reconcile_revenue') {
+            $this->requireRole($state, $email, $site, ['owner','manager']);
+            $state['finance_closures'][0] += [
+                'vnpay_total_vnd'=>$p['vnpay_total'], 'review_reason'=>$p['reason'], 'reviewed_at'=>gmdate('c'),
+            ];
+            return [];
+        }
         if ($fn === 'search_customer_collections') {
             $role = $this->requireRole($state, $email, $site, ['owner', 'manager', 'staff']);
             if ($role === 'staff' && empty($state['users'][$email]['memberships'][$site]['photo_support'])) {

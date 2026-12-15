@@ -63,6 +63,47 @@ async function run() {
         await page.locator('input[name="password"]').fill('fixture');
         await page.locator('button[value="login"]').click();
         await page.getByRole('heading', { name: /Tổng quan/i }).waitFor();
+        if (process.argv.includes('--layout')) {
+            await require('./admin-layout.cjs')(page, artifacts);
+            return;
+        }
+
+        await page.locator('a.nav-item', { hasText: 'Đối soát & chốt ca' }).click();
+        assert.equal(await page.locator('[name=declared]').count(), 0);
+        assert.match(await page.locator('.work-finance-page').innerText(), /REF-001/);
+        assert.equal(await page.locator('[name=reason]').evaluate(el => el.required), true);
+        await page.locator('[name=reason]').fill('Đã ghi nhận sự cố');
+        await page.getByRole('button',{name:'Xác nhận chốt ca'}).click();
+        const review = page.locator('form[data-reconcile]');
+        await review.locator('[name=vnpay_total]').fill('80000');
+        assert.equal(await review.locator('[name=reason]').isVisible(),false);
+        await review.locator('[name=vnpay_total]').fill('70000');
+        assert.equal(await review.locator('[name=reason]').isVisible(),true);
+        assert.equal(await review.evaluate(form => form.checkValidity()),false);
+        await review.locator('[name=reason]').fill('Đã kiểm tra REF-001');
+        await review.getByRole('button',{name:'Xác nhận đối soát'}).click();
+        assert.match(await page.locator('.closed-shift').innerText(), /Đã kiểm tra REF-001/);
+        await page.locator('a.nav-item', { hasText: 'Tra cứu ảnh khách' }).click();
+        const search = page.locator('.photo-search');
+        await search.waitFor();
+        for (const width of [390, 1024, 1440]) {
+            await page.setViewportSize({ width, height: 1000 });
+            if (width === 390) {
+                await page.waitForFunction(() => document.querySelector('.sidebar').getBoundingClientRect().right <= 0);
+            }
+            const bounds = await search.locator('input:visible, select, button').evaluateAll(
+                items => items.map(item => item.getBoundingClientRect().toJSON())
+            );
+            assert.equal(bounds.length, 5);
+            assert.equal(bounds[4].height, bounds[3].height);
+            if (width > 390) assert.equal(bounds[4].bottom, bounds[3].bottom);
+            else assert.equal(bounds[4].width, bounds[3].width);
+            assert.ok(await search.evaluate(form => form.scrollWidth <= form.clientWidth));
+            assert.equal(await search.locator('select').evaluate(el => getComputedStyle(el).borderRadius), '999px');
+            await search.screenshot({ path: path.join(artifacts, 'photo-search-' + width + '.png') });
+        }
+        await search.getByRole('button', {name:'Tra cứu'}).click();
+        await search.waitFor();
 
         // Equipment page: add booth & verify card + supply meters
         await page.locator('a.nav-item', { hasText: 'Phòng & máy chụp' }).click();
@@ -141,6 +182,17 @@ async function run() {
         await page.locator('#reprint textarea').fill('Bù bản bị sọc');
         await page.locator('#reprint [name=action]').click();
         assert.match(await page.locator('.print-jobs').innerText(), /Bù bản bị sọc/);
+        const refreshed = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+        refreshed.prints.push({...fixture.prints[0], id:'job-old', order_code:'PR-OLD', status:'queued'});
+        for (const job of refreshed.prints) delete job.simulated;
+        fs.writeFileSync(stateFile, JSON.stringify(refreshed));
+        const oldRow = page.locator('.print-jobs tr', {hasText:'PR-OLD'});
+        await page.getByText(/migration 010 và 012/).waitFor({timeout:16000});
+        await oldRow.getByText('Xử lý lệnh').click({timeout:16000});
+        assert.equal(await page.locator('#resume-print [name=print_job_id]').inputValue(), 'job-old');
+        await page.locator('#resume-print [name=action]').click();
+        await oldRow.getByText('Đã in').waitFor({timeout:5000});
+        assert.match(await oldRow.innerText(), /Đạt 5\/5/);
         // Inventory page: Owner adds shared catalog item with supply_kind, Manager cannot see global catalog form
         await page.locator('a.nav-item', { hasText: 'Vật tư & phụ kiện' }).click();
         await page.locator('input[name="sku"]').fill('PK-BAND-01');

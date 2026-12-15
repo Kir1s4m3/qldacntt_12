@@ -1,0 +1,47 @@
+const path = require('node:path');
+const assert = require('node:assert/strict');
+
+module.exports = async function checkAdminLayout(page, artifacts) {
+    const urls = await page.locator('a.nav-item[href*="page="]').evaluateAll(items => items.map(item => item.href));
+    assert.ok(urls.length >= 10);
+    const issues = [];
+    for (const url of urls) {
+        const name = new URL(url).searchParams.get('page');
+        await page.goto(url);
+        await page.locator('.admin-main').waitFor({timeout:4000});
+        if (name === 'operations') assert.ok(await page.locator('button:has-text("Phân ca")').count());
+        for (const width of [1440, 1024, 768, 390]) {
+            await page.setViewportSize({width, height:900});
+            await page.evaluate(async () => {
+                await document.fonts.ready;
+                await Promise.all(document.querySelector('.sidebar').getAnimations().map(a => a.finished));
+            });
+            const problems = await page.evaluate(() => {
+                const problems = [];
+                const rect = el => el.getBoundingClientRect();
+                if (document.documentElement.scrollWidth > innerWidth + 1) problems.push('page overflow');
+                for (const button of document.querySelectorAll('.admin-workspace .button')) {
+                    const b = rect(button);
+                    if (!b.width) continue;
+                    if (button.closest('.table-scroll')) {
+                        const cell = rect(button.closest('td'));
+                        if (b.right > cell.right+1 || b.left < cell.left-1) problems.push('cell overflow '+button.textContent.trim());
+                        continue;
+                    }
+                    const panel = rect(button.closest('.panel,.admin-topbar,.equipment-card,.admin-main'));
+                    if (b.right > Math.min(innerWidth,panel.right)+1 || b.left < panel.left-1) problems.push('overflow '+button.textContent.trim());
+                    const field = button.previousElementSibling?.querySelector('input,select,textarea');
+                    if (field && rect(field).right <= b.left && rect(field).bottom > b.top &&
+                        Math.abs((rect(field).top+rect(field).bottom-b.top-b.bottom)/2)>2)
+                        problems.push('offset '+button.textContent.trim());
+                }
+                return problems;
+            });
+            if (problems.length) issues.push([name,width,problems]);
+            if (width===1440 || width===390) await page.screenshot({fullPage:true,path:path.join(artifacts,'layout-'+name+'-'+width+'.png')});
+        }
+    }
+    console.log(JSON.stringify(issues));
+    assert.equal(issues.length,0);
+    console.log('PASS admin layout', urls.length, 'pages');
+};

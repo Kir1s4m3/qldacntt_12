@@ -3,6 +3,7 @@
     background: #f6f6f8;
 }
 .sidebar {
+    overflow-y: auto;
     position: fixed;
     inset: 0 auto 0 0;
     width: 254px;
@@ -551,17 +552,42 @@ td strong {
     color: var(--muted);
     margin-top: 4px;
 }
+.panel:has(> .photo-search) {
+    container-type: inline-size;
+}
+.photo-search {
+    display: grid;
+    gap: 12px;
+    align-items: end;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) repeat(2, minmax(225px, 1.15fr)) auto;
+}
+@container (max-width: 980px) {
+    .photo-search {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    }
+    .photo-search .field:nth-of-type(2) {
+        grid-column: span 2;
+    }
+}
+@container (max-width: 630px) {
+    .photo-search {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .photo-search .field:nth-of-type(2) {
+        grid-column: auto;
+    }
+}
 .equipment-filters {
     display: grid;
     grid-template-columns: minmax(0, 280px) minmax(0, 200px) max-content;
     align-items: end;
     gap: 12px;
 }
-.equipment-filters .field {
+:is(.equipment-filters, .photo-search) .field {
     margin: 0;
     min-width: 0;
 }
-.equipment-filters :is(input, select, .button) {
+:is(.equipment-filters, .photo-search) :is(input, select, .button) {
     min-width: 0;
     height: 46px;
     min-height: 46px;
@@ -916,6 +942,193 @@ th {
 .demo-banner,
 .demo-banner button {
     font-size: 0.75rem;
+}
+
+/* Authenticated management pages share these controls with the staff workspace. */
+.branch-switch {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.branch-switch .button {
+    flex: none;
+    min-height: 44px;
+}
+.access-workspace :is(.topbar-right, .dashboard-grid > *, .equipment-card, form, .field, input) {
+    min-width: 0;
+}
+.access-workspace .field {
+    margin-bottom: 0;
+}
+.access-workspace .button {
+    text-align: center;
+}
+.access-workspace .panel:has(> .management-form),
+.paired-cards > .panel {
+    container-type: inline-size;
+}
+.access-workspace .paired-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.paired-cards > .panel, .card-form {
+    display: flex;
+    flex-direction: column;
+}
+.card-form {
+    flex: 1;
+    margin-top: 12px;
+    gap: 14px;
+}
+.card-form > :is(.button:last-child, .account-actions) {
+    margin-top: auto;
+}
+.management-form, .control-pair, .supply-controls, .account-actions {
+    display: grid;
+    align-items: end;
+    gap: 14px 12px;
+}
+.management-form {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) max-content;
+    margin-top: 12px;
+}
+.panel-form {
+    margin: 0;
+    border-top: 1px solid var(--line);
+    padding: 18px 20px;
+}
+.control-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.supply-controls {
+    grid-template-columns: minmax(0, 1fr) minmax(110px, 1.6fr) minmax(0, 1fr);
+    gap: 6px;
+}
+.management-form :is(input:not([type=checkbox]),select,.button),
+.access-workspace .control-pair :is(input,select) {
+    height: 46px;
+    min-height: 46px;
+    padding-block: 0;
+}
+.access-workspace input[type=file] {
+    padding: 9px;
+}
+.management-form .button {
+    padding-inline: 16px;
+    font-size: .875rem;
+}
+.management-form > label:has(input[type=checkbox]) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: .875rem;
+    min-height: 46px;
+}
+.incident-form, .stock-catalogue {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.incident-summary {
+    grid-column: span 2;
+}
+.stock-catalogue .button {
+    grid-column: 1 / -1;
+    justify-self: end;
+}
+.stock-settings {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) max-content;
+}
+.stock-filters, .media-filters {
+    margin: 0;
+    grid-template-columns: 2fr 1fr max-content max-content;
+}
+.media-filters {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) max-content;
+}
+.access-workspace :is(td, .equipment-card) input:not([type=hidden],[type=checkbox],.field input),
+.access-workspace form:has(> [name=accessory_code]) > input:not([type=hidden]) {
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 8px 10px;
+    min-height: 40px;
+    font-size: .875rem;
+    color: var(--ink);
+}
+.access-workspace .equipment-card form > :is(input,select),
+.access-workspace .supply-controls > * {
+    width: 100%;
+}
+.access-workspace .equipment-card form:last-child .button {
+    flex: 1 1 auto;
+}
+.access-workspace td form .button {
+    min-height: 40px;
+    white-space: nowrap;
+}
+.stock-movement {
+    display: grid;
+    grid-template-columns: minmax(110px, 1fr) 110px 90px;
+    gap: 8px;
+}
+.stock-movement [name=note] {
+    grid-column: span 2;
+}
+.stock-movement .button {
+    grid-column: 3;
+    padding-inline: 6px;
+}
+.stock-movement:has([type=hidden][name=direction]) [name=quantity] {
+    grid-column: 3;
+}
+.stock-movement:has([type=hidden][name=direction]) select {
+    grid-column: span 2;
+}
+@container (max-width: 965px) {
+    .equipment-form {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+@container (max-width: 810px) {
+    .management-form:not(.equipment-form) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .media-filters .button {
+        grid-column: 1 / -1;
+        justify-self: end;
+    }
+}
+@container (max-width: 600px) {
+    .panel > .management-form,
+    .media-file-fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .incident-summary {
+        grid-column: auto;
+    }
+    .management-form .button {
+        justify-self: stretch;
+        height: auto;
+        padding-block: 8px;
+    }
+}
+@media (max-width: 1100px) {
+    .access-workspace .topbar-right > .badge {
+        display: none;
+    }
+}
+@media (max-width: 760px) {
+    .access-workspace .paired-cards,
+    .access-workspace .equipment-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .access-workspace .topbar-title > span {
+        display: none;
+    }
+    .access-workspace .topbar-right, .branch-switch {
+        flex: 1;
+    }
+    .branch-switch #branch-select {
+        width: 100%;
+    }
 }
 .stat-card > span,
 .resource-row,

@@ -59,17 +59,19 @@ fs.mkdirSync(screenshots, { recursive: true });
         );
         assert.equal(photoCount, 5);
         await page.screenshot({ path: path.join(screenshots, 'finished.png'), fullPage: true });
-        const downloadEvent = page.waitForEvent('download');
-        await page.locator('#download-strip').click();
-        assert.equal((await downloadEvent).suggestedFilename(), 'photo-rain.png');
+        assert.equal(await page.locator('#download-strip').count(), 0);
         await page.getByRole('link', { name: 'Mở trang nhận ảnh' }).click();
-        await page.locator('#download-gallery').waitFor();
+        await page.locator('.gallery-thumbnails img').first().waitFor();
+        assert.equal(await page.locator('#download-gallery').count(), 0);
+        const downloadEvent = page.waitForEvent('download');
+        await page.locator('.gallery-thumbnails a').first().click();
+        assert.equal((await downloadEvent).suggestedFilename(), 'photo-rain-1.jpg');
         assert.equal(await page.locator('.gallery-thumbnails img').count(), 5);
         await page.locator('#gallery-state').selectOption('expired');
         await page.getByRole('heading', { name: 'Liên kết này không còn hiệu lực.' }).waitFor();
         await page.locator('#gallery-state').selectOption('ready');
         console.log(
-            'PASS kiosk: selection, price, payment gates, capture, decoration, PNG and gallery'
+            'PASS kiosk: selection, price, payment gates, capture, decoration and individual gallery downloads'
         );
 
         await page.goto(base + '/admin.php?page=inventory');
