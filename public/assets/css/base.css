@@ -261,9 +261,7 @@ dialog::backdrop {
     font-weight: 600;
 }
 .field input,
-.field select,
 .field textarea,
-select.control,
 input.control {
     border: 1px solid #dcd5db;
     border-radius: 9px;
@@ -272,6 +270,53 @@ input.control {
     padding: 11px 13px;
     min-height: 44px;
     width: 100%;
+}
+select:not([multiple]) {
+    min-height: 40px;
+    min-width: 0;
+    max-width: 100%;
+    border: 1px solid #dcd5db;
+    border-radius: 999px;
+    background-color: white;
+    color: var(--ink);
+    padding: 8px 14px;
+    cursor: pointer;
+    text-overflow: ellipsis;
+}
+.field select, select.control {
+    width: 100%;
+    min-height: 44px;
+}
+@supports (appearance: base-select) {
+    select:not([multiple]), select:not([multiple])::picker(select) {
+        appearance: base-select;
+    }
+    select:not([multiple]) {
+        align-items: center;
+        white-space: nowrap;
+        overflow: hidden;
+    }
+    select::picker-icon {
+        color: var(--brand);
+    }
+    select::picker(select) {
+        padding: 6px;
+        margin-block: 4px;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        box-shadow: var(--shadow);
+        background: white;
+        color: var(--ink);
+    }
+    select option {
+        border-radius: 12px;
+        padding: 8px 12px;
+        white-space: normal;
+    }
+    select option:is(:checked, :hover, :focus) {
+        color: var(--brand);
+        background-color: var(--brand-soft);
+    }
 }
 .field textarea {
     resize: vertical;

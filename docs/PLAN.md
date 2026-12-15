@@ -10,12 +10,14 @@
 | **Phase 4** | Photobooth và Storage | Chụp ảnh thật, lưu tạm IndexedDB, upload lên bucket private `customer-photos` trên Supabase Storage, kiểm tra đối chiếu tệp và phục hồi khi mất mạng (UC02), tra cứu và cấp lại QR/Signed URL ngắn hạn có audit (UC03). |
 | **Phase 5** | Quản lý vận hành | Kết nối backend cho quản lý cơ sở, phòng chụp, thiết bị, tồn kho vật tư/phụ kiện (`inventory_items`, `stock_movements`), ngưỡng tồn/hư hỏng và kho tư liệu Media (`media_assets`). |
 | **Phase 6** | Quản lý nhân sự | Phân ca làm việc (`staff_shifts`), chống trùng ca toàn hệ thống, chấm công (`attendance`), chính sách lương/KPI và duyệt bảng lương (`payroll_entries`). |
-| **Phase 7** | Quản lý tài chính | Đối chiếu doanh thu thực tế theo giao dịch đã thanh toán, chốt ca (`shift_closures`), chống chốt trùng và báo cáo tổng hợp. |
+| **Phase 7** | Quản lý tài chính | Chốt ca theo giao dịch đã thanh toán, chống chốt trùng và yêu cầu giải trình khi có bất thường. Quản lý hoặc chủ cơ sở đối soát VNPay riêng với số đã chốt và giải trình khoản lệch. |
 | **Phase 8** | Hoàn thiện | Tích hợp đầu cuối, kiểm thử bảo mật và tải thực tế, rà soát UI/UX, cập nhật hoàn chỉnh tài liệu PTTKHT/QLDA cuối kỳ và bàn giao. |
 
 ### Triển khai Phase 6 và 7
 
 Migration 006 bổ sung hồ sơ, lịch sử phân công từ thời điểm nâng cấp, phân ca, chấm công, chính sách lương/KPI theo nhân viên và xét duyệt lương. Quản lý gửi duyệt, chủ cửa hàng duyệt hoặc trả lại kèm lý do. Nhân viên xem lương cá nhân đã duyệt. Kiểm tra trùng ca theo nhân viên trên mọi cơ sở.
+
+Khi phân ca, chủ cửa hàng hoặc quản lý chọn nhân viên, ngày làm và ca sáng (08:00–14:00) hoặc ca chiều (14:00–22:00) theo giờ Việt Nam. Ứng dụng lấy giờ từ `ShiftSchedule::SLOTS` và gửi hai mốc thời gian cho `schedule_shift`. Hai ca liền nhau được phép. Giờ chấm công thực tế vẫn ghi riêng.
 
 Migration 007 tổng hợp các lần thanh toán thành công theo thời điểm trả tiền trong khoảng từ đầu ca đến trước cuối ca. Khi chốt, lưu từng giao dịch, số thực thu, người xác nhận và giải trình chênh lệch. Khoản thu ghi nhận muộn được hiển thị khi xem lại báo cáo. Nhân viên trực ca chỉ chốt đúng ca của mình. Chủ và quản lý chốt trong cơ sở được phân công.
 
@@ -37,7 +39,7 @@ Migration 007 tổng hợp các lần thanh toán thành công theo thời đi�
 
 1. **Danh mục & Giá (`camera_filters`, `packages`, `package_prices`):**
    - Sắc ảnh: `classic`, `mono`, `film`.
-   - Gói tiêu chuẩn: `STRIP_4` (**Dải ảnh**, 70.000 đ, gồm 2 bản in) và `GRID_4` (**Khung lớn**, 100.000 đ, gồm 2 bản in); thêm mỗi bản in 20.000 đ, tối đa 8 bản, chụp 4 ảnh (`deliver_shots = true` → 5 vị trí `final` + `shot_1..4`). Các gói mẫu cũ (`DEMO_STANDARD`, `DEMO_FINAL`) được giữ nguyên bản ghi và chuyển `is_active = false`.
+   - Gói tiêu chuẩn: `STRIP_4` (**Khung nhỏ**, 80.000 đ sau migration 008, gồm 2 bản in) và `GRID_4` (**Khung lớn**, 100.000 đ, gồm 2 bản in); thêm mỗi bản in 20.000 đ, tối đa 8 bản, khung nhỏ chụp 4 ảnh, khung lớn chụp 5 ảnh sau migration 009. Các gói mẫu cũ (`DEMO_STANDARD`, `DEMO_FINAL`) được giữ nguyên bản ghi và chuyển `is_active = false`.
    - Backend là nguồn xác định giá duy nhất; `service_orders` lưu snapshot gói, bộ lọc và giá tại thời điểm tạo đơn.
 2. **Định danh Kiosk (`kiosk_tokens`, `booths.operational_status`):**
    - Chủ/Quản lý cấp mã kích hoạt một lần từ Admin; CSDL chỉ lưu SHA-256 (`kiosk_tokens`), trình duyệt Kiosk lưu token trong cookie `HttpOnly` (`photorain_kiosk`). Không tin `booth_id` do frontend gửi.
@@ -54,7 +56,7 @@ Migration 007 tổng hợp các lần thanh toán thành công theo thời đi�
 ### 1. Quy tắc bàn giao ảnh
 
 - Giữ tám Use Case hiện có. Bổ sung **lỗi lưu và đồng bộ** vào UC02, **tra cứu, xử lý QR lỗi và cấp lại liên kết** vào UC03. Dùng màn hình Staff/Admin hiện có theo quyền.
-- Mặc định cho gói hiện tại là **5 tệp khách được nhận** gồm 4 ảnh chụp lẻ và 1 ảnh ghép. Số bản **in** không làm thay đổi số tệp điện tử. Bốn ảnh lẻ là ảnh khách đang được phép tải trên Gallery, không mặc định thu thêm ảnh webcam thô.
+- Khách nhận 1 ảnh ghép và 4 ảnh lẻ với khung nhỏ hoặc 5 ảnh lẻ với khung lớn. Số bản **in** không làm thay đổi số tệp điện tử. Các ảnh lẻ là ảnh khách đang được phép tải trên Gallery, không mặc định thu thêm ảnh webcam thô.
 - Khi tạo lượt, backend chốt danh sách ảnh được nhận theo gói. Nếu sau này có gói chỉ giao ảnh ghép, bộ ảnh đó hoàn tất ở **1/1**. Bản chụp trung gian của gói này chỉ giữ tạm để ghép và phục hồi.
 - Giữ các tệp khách được nhận trong bucket private `customer-photos` **7 ngày kể từ lúc bộ ảnh lần đầu đủ tệp**. Cấp lại QR không gia hạn. Bộ ảnh chưa hoàn tất được đưa vào danh sách cần xử lý, không tự đánh dấu đã giao.
 
@@ -128,7 +130,9 @@ Migration 007 tổng hợp các lần thanh toán thành công theo thời đi�
    - Kiểm soát chặt dấu biến động (`receipt > 0`, `usage < 0`, `damaged` trừ tồn sử dụng tương ứng `delta = -damaged_delta`), chỉ cho `staff` ghi nhận `usage`/`damaged` (cấm `stocktake`/`receipt`/`adjustment`), khóa dòng `FOR UPDATE`, bảo vệ `stock_movements` bất biến và gắn `idempotency_key` theo `(branch_id, idempotency_key)` + `pg_advisory_xact_lock` + `request_fingerprint`.
    - `load_booth_supplies()` đối chiếu đúng `supply_kind` (`paper`/`ink`), tỷ lệ quy đổi hợp lý và idempotency key chống nạp trùng khi retry.
 4. **Liên kết vật tư in (`print_jobs`):**
-   - Thanh toán thành công không tự động trừ giấy hay xác nhận in xong. Khi nhân viên có quyền xác nhận kết quả thực tế (`printed` đủ số bản, `partial` in thiếu kèm lý do, hoặc `failed` in lỗi với `0` bản) qua `confirm_print_job_result()`, mỗi `print_job` chỉ trừ giấy trên máy tối đa **1 lần** (`supplies_deducted`, `printed_copies`, `wasted_copies`); lệnh in lại (`create_reprint_job`) yêu cầu lượt chụp hợp lệ đã thanh toán và còn ảnh thành phẩm `final` ở trạng thái `stored`. Tiêu hao mực chưa áp định mức tự động cứng mà để cấu hình/ghi nhận kiểm kê thực tế.
+   - Từ migration 010, chỉ mô phỏng in khi đơn đã thanh toán và bộ ảnh hoàn tất. Mỗi lượt có tối đa một lệnh đầu tiên. Máy sẵn sàng và đủ vật tư thì ghi `printed` và trừ theo định mức đúng một lần. Nếu máy không sẵn sàng hoặc thiếu vật tư, ghi `failed`, giữ nguyên vật tư và vẫn cấp QR ảnh.
+   - Kiosk và lịch sử in tự đọc lại trạng thái. Không chạy lại các lệnh cũ khi nâng cấp.
+   - Nhân viên dùng `report_print_issue` để báo in thiếu hoặc hỏng kèm lý do. Chỉ hoàn vật tư cho bản chưa in. `request_reprint` kiểm tra quyền, đơn đã thanh toán và ảnh thành phẩm còn hạn, yêu cầu lý do, chống tạo lệnh lặp bằng mã yêu cầu. Chưa kết nối máy in vật lý.
 5. **Kho tư liệu Media riêng (`media_folders`, `media_assets`, `storage_cleanup_jobs`, bucket private `media-library`):**
    - Tách hoàn toàn bucket `media-library` (private) khỏi `customer-photos`.
    - `MediaAssetValidator` kiểm tra MIME thật bằng `finfo`, khớp phần mở rộng và chữ ký nhị phân (JPG/PNG/WebP/PDF/MP4, tối đa 25 MiB). Upload kiểm tra DB trước (`prepare_media_asset_upload`), xóa đồng bộ 2 pha (`begin_delete_media_asset` → `deleting` → Storage delete → `finalize_delete_media_asset`) và ghi `storage_cleanup_jobs` khi hoàn tác/xóa Storage gặp lỗi.

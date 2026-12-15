@@ -71,10 +71,28 @@ async function run() {
             await page.locator('[data-camera="classic"]').waitFor();
             await page.locator('#next-button').click();
             await page.locator('[data-frame="grid"]').click();
+            assert.equal(await page.locator('[data-frame="grid"]').getAttribute('aria-pressed'), 'true');
+            await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
+            await page.locator('[data-layout="standard"]').click();
             await page.locator('#next-button').click();
+            const cover = page.locator('[data-template="landscape"]');
+            assert.equal(await cover.getAttribute('aria-label'), '1 ảnh lớn + 4 ảnh nhỏ');
+            assert.equal(await page.locator('.frame-template strong').count(), 0);
+            await cover.click();
+            assert.deepEqual(await cover.locator('canvas').evaluate(canvas => {
+                const ctx = canvas.getContext('2d');
+                return [[60,60], [60,760], [650,60], [1100,60], [650,760], [1100,760]]
+                    .map(([x,y]) => ctx.getImageData(x,y,1,1).data[0]);
+            }), [202,202,82,64,217,144]);
+            await page.locator('#back-button').click();
             await page.locator('[data-layout="mosaic"]').click();
             await page.locator('#next-button').click();
-            await page.locator('[data-template="landscape"]').click();
+            assert.equal(await page.locator('[data-template]').count(), 2);
+            assert.equal(await cover.count(), 0);
+            assert.equal(await page.locator('.template-pager span').innerText(), '1 / 2');
+            assert.match(await page.locator('.selection-tip').innerText(), /Các ô cùng số/);
+            await page.getByRole('button', { name: 'Mẫu trước' }).click();
+            assert.equal(await page.locator('[data-template="classic"]').getAttribute('aria-pressed'), 'true');
             await page.getByRole('button', { name: 'Mẫu sau' }).click();
             assert.equal(await page.locator('[data-template="stars"]').getAttribute('aria-pressed'), 'true');
             await page.locator('#back-button').click();

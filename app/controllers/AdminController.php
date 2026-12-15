@@ -23,6 +23,7 @@ final class AdminController
             $page = 'overview';
         }
         $demo = DemoRepository::dashboard();
+        $shiftSlots = ShiftSchedule::SLOTS;
         require dirname(__DIR__) . '/views/admin.php';
     }
 }

@@ -1,5 +1,5 @@
 // Playwright E2E for Phase 5 Admin/Staff operations: equipment/booths, UC04 incidents,
-// inventory warehouse movements, print confirmation, private Media upload, role guards & 390px responsive.
+// inventory warehouse movements, print issues and reprints, private Media upload, role guards & 390px responsive.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
@@ -63,15 +63,167 @@ async function run() {
         await page.locator('input[name="password"]').fill('fixture');
         await page.locator('button[value="login"]').click();
         await page.getByRole('heading', { name: /Tổng quan/i }).waitFor();
+        if (process.argv.includes('--layout')) {
+            await require('./admin-layout.cjs')(page, artifacts);
+            return;
+        }
+
+        await page.locator('a.nav-item', { hasText: 'Ca làm & tiền lương' }).click();
+        const shift = page.locator('form:has([name=shift_slot])');
+        assert.equal(await shift.locator('[type=datetime-local],[type=time]').count(), 0);
+        await shift.locator('[name=work_date]').fill('2026-12-22');
+        await shift.locator('[name=shift_slot]').selectOption('afternoon');
+        await shift.evaluate(form => {
+            for (const name of ['starts','ends']) {
+                const input = document.createElement('input');
+                Object.assign(input, {name, type:'hidden', value:'2026-12-22T03:14'});
+                form.append(input);
+            }
+        });
+        await shift.getByRole('button',{name:'Phân ca'}).click();
+        await page.getByText('Đã phân ca cho nhân viên.').waitFor({timeout:5000});
+        const saved = JSON.parse(fs.readFileSync(stateFile,'utf8')).test_shifts[0];
+        assert.equal(saved.starts_at,'2026-12-22T14:00:00+07:00');
+        assert.equal(saved.ends_at,'2026-12-22T22:00:00+07:00');
+        const demo = await ctx.newPage();
+        await demo.goto(origin + '/demo-team');
+        await demo.locator('[data-action="add-shift"]').click({timeout:5000});
+        await demo.locator('[name="name"]').selectOption('Nguyễn Minh Anh');
+        await demo.locator('[name="date"]').fill('2026-10-08');
+        await demo.locator('[name=shift_slot]').selectOption('morning');
+        await demo.locator('#save-button').click();
+        assert.match(await demo.locator('#form-error').innerText(), /trùng thời gian/);
+        await demo.locator('[name=shift_slot]').selectOption('afternoon');
+        await demo.locator('#save-button').click();
+        await demo.locator('#edit-dialog').waitFor({state:'hidden',timeout:5000});
+        const added = demo.locator('tbody tr').filter({hasText:'Nguyễn Minh Anh'}).filter({hasText:'2026-10-08'}).filter({hasText:'14:00 – 22:00'});
+        assert.equal(await added.count(),1);
+        await added.getByText('Sửa ca').click();
+        assert.equal(await demo.locator('[name=shift_slot]').inputValue(),'afternoon');
+        await demo.close();
+        await page.locator('a.nav-item', { hasText: 'Đối soát & chốt ca' }).click();
+        assert.equal(await page.locator('[name=declared]').count(), 0);
+        assert.match(await page.locator('.work-finance-page').innerText(), /REF-001/);
+        assert.equal(await page.locator('[name=reason]').evaluate(el => el.required), true);
+        await page.locator('[name=reason]').fill('Đã ghi nhận sự cố');
+        await page.getByRole('button',{name:'Xác nhận chốt ca'}).click();
+        const review = page.locator('form[data-reconcile]');
+        await review.locator('[name=vnpay_total]').fill('80000');
+        assert.equal(await review.locator('[name=reason]').isVisible(),false);
+        await review.locator('[name=vnpay_total]').fill('70000');
+        assert.equal(await review.locator('[name=reason]').isVisible(),true);
+        assert.equal(await review.evaluate(form => form.checkValidity()),false);
+        await review.locator('[name=reason]').fill('Đã kiểm tra REF-001');
+        await review.getByRole('button',{name:'Xác nhận đối soát'}).click();
+        assert.match(await page.locator('.closed-shift').innerText(), /Đã kiểm tra REF-001/);
+        await page.locator('a.nav-item', { hasText: 'Tra cứu ảnh khách' }).click();
+        const search = page.locator('.photo-search');
+        await search.waitFor();
+        for (const width of [390, 1024, 1440]) {
+            await page.setViewportSize({ width, height: 1000 });
+            if (width === 390) {
+                await page.waitForFunction(() => document.querySelector('.sidebar').getBoundingClientRect().right <= 0);
+            }
+            const bounds = await search.locator('input:visible, select, button').evaluateAll(
+                items => items.map(item => item.getBoundingClientRect().toJSON())
+            );
+            assert.equal(bounds.length, 5);
+            assert.equal(bounds[4].height, bounds[3].height);
+            if (width > 390) assert.equal(bounds[4].bottom, bounds[3].bottom);
+            else assert.equal(bounds[4].width, bounds[3].width);
+            assert.ok(await search.evaluate(form => form.scrollWidth <= form.clientWidth));
+            assert.equal(await search.locator('select').evaluate(el => getComputedStyle(el).borderRadius), '999px');
+            await search.screenshot({ path: path.join(artifacts, 'photo-search-' + width + '.png') });
+        }
+        await search.getByRole('button', {name:'Tra cứu'}).click();
+        await search.waitFor();
 
         // Equipment page: add booth & verify card + supply meters
         await page.locator('a.nav-item', { hasText: 'Phòng & máy chụp' }).click();
+        for (const width of [390, 1440]) {
+            await page.setViewportSize({ width, height: 1000 });
+            const filters = page.locator('.equipment-filters');
+            assert.equal(await filters.count(), 2);
+            for (const form of await filters.all()) {
+                const boxes = await form.locator('input:visible, select, button').evaluateAll(
+                    controls => controls.map(control => control.getBoundingClientRect().toJSON())
+                );
+                assert.equal(boxes.length, 3);
+                for (const box of boxes) {
+                    assert.equal(box.height, boxes[2].height);
+                    if (width === 390) {
+                        assert.equal(box.left, boxes[2].left);
+                        assert.equal(box.right, boxes[2].right);
+                        assert.ok(box.right <= width);
+                    } else {
+                        assert.equal(box.bottom, boxes[2].bottom);
+                    }
+                }
+            }
+        }
         await page.locator('input[name="code"][placeholder="K03"]').fill('K03');
         await page.locator('input[name="display_name"]').fill('Máy chụp K03');
         await page.locator('input[name="concept"]').fill('Pink Mirror');
         await page.locator('button[value="upsert_booth"]').click();
         await page.locator('.equipment-card', { hasText: 'Máy chụp K03' }).waitFor();
+        await page.locator('.equipment-grid').screenshot({path:path.join(artifacts,'layout-two-booths.png')});
 
+        // Compare the action columns for failed and successful simulated print jobs.
+        const fixture = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+        fixture.prints = [false, true].map((done, i) => ({
+            id: 'job-' + i, order_code: 'PR-20261214-000' + i, session_code: 'SESSION-000' + i,
+            session_id: 'session-' + i, booth_name: 'Máy chụp K02', kind: 'initial',
+            status: done ? 'printed' : 'failed', simulated: true, supplies_deducted: done,
+            requested_copies: 5, printed_copies: done ? 5 : 0, wasted_copies: 0,
+            confirmed_by_email: 'owner5@example.invalid',
+        }));
+        fs.writeFileSync(stateFile, JSON.stringify(fixture));
+        await page.locator('a.nav-item', { hasText: 'Đơn, thanh toán & in' }).click();
+        await page.locator('[data-print-dialog="print-issue"]').waitFor();
+        for (const width of [1440, 1024, 390]) {
+            await page.setViewportSize({ width, height: 1000 });
+            const jobs = page.locator('.print-jobs');
+            if (width === 390) {
+                await page.waitForFunction(() => document.querySelector('.sidebar').getBoundingClientRect().right <= 0);
+            }
+            await jobs.screenshot({ path: path.join(artifacts, 'print-jobs-' + width + '.png') });
+            const [confirm, reprint] = await jobs.locator('[data-print-dialog="reprint"]').evaluateAll(
+                buttons => buttons.map(button => button.getBoundingClientRect().right)
+            );
+            assert.equal(confirm, reprint);
+            assert.ok(reprint <= width);
+            assert.equal(await jobs.locator('input').count(), 0);
+            await jobs.getByText('Báo lỗi', {exact:true}).click();
+            assert.equal(await page.locator('#print-issue [name=print_job_id]').inputValue(), 'job-1');
+            await page.locator('#print-issue [name=printed_copies]').fill('4');
+            await page.locator('#print-issue [name=wasted_copies]').fill('2');
+            assert.equal(await page.locator('#print-issue form').evaluate(form => form.checkValidity()), false);
+            await page.locator('#print-issue [data-cancel]').click();
+            await jobs.locator('[data-print-dialog="reprint"]').first().click();
+            assert.equal(await page.locator('#reprint [name=session_id]').inputValue(), 'session-0');
+            assert.equal(await page.locator('#reprint form').evaluate(form => form.checkValidity()), false);
+            await page.locator('#reprint [data-cancel]').click();
+            assert.ok(await jobs.evaluate(table => table.parentElement.scrollWidth <= table.parentElement.clientWidth));
+        }
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        await page.locator('[data-print-dialog="print-issue"]').click();
+        await page.locator('#print-issue [name=printed_copies]').fill('4');
+        await page.locator('#print-issue [name=wasted_copies]').fill('1');
+        await page.locator('#print-issue textarea').fill('Một bản bị sọc');
+        await page.locator('#print-issue [name=action]').click();
+        assert.match(await page.locator('.print-jobs').innerText(), /Một bản bị sọc/);
+        await page.locator('[data-print-dialog="reprint"]').last().click();
+        await page.locator('#reprint textarea').fill('Bù bản bị sọc');
+        await page.locator('#reprint [name=action]').click();
+        assert.match(await page.locator('.print-jobs').innerText(), /Bù bản bị sọc/);
+        const refreshed = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+        refreshed.prints.push({...fixture.prints[0], id:'job-old', order_code:'PR-OLD', status:'queued'});
+        for (const job of refreshed.prints) delete job.simulated;
+        fs.writeFileSync(stateFile, JSON.stringify(refreshed));
+        const oldRow = page.locator('.print-jobs tr', {hasText:'PR-OLD'});
+        await page.getByText(/Chưa nhận được kết quả in/).waitFor({timeout:16000});
+        assert.deepEqual(await oldRow.locator('button').allTextContents(), ['Báo lỗi']);
+        assert.equal(await page.locator('.print-dialog').count(), 2);
         // Inventory page: Owner adds shared catalog item with supply_kind, Manager cannot see global catalog form
         await page.locator('a.nav-item', { hasText: 'Vật tư & phụ kiện' }).click();
         await page.locator('input[name="sku"]').fill('PK-BAND-01');

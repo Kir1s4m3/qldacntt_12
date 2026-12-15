@@ -20,7 +20,7 @@
     min-width: 0;
     margin: 0;
 }
-.work-finance-page > .panel form input:not([type="hidden"]),
+.work-finance-page > .panel form input:not([type="hidden"],[type="checkbox"]),
 .work-finance-page > .panel form select {
     width: 100%;
     min-width: 0;
@@ -32,7 +32,75 @@
 .work-finance-page > .panel > ul {
     padding-left: 1.25rem;
 }
+.revenue-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 20px;
+    align-items: center;
+    margin: 22px 0 14px;
+}
+.revenue-summary strong {
+    color: var(--brand);
+    font-size: 1.6rem;
+}
+.paid-list, .shift-links {
+    margin: 16px 0;
+}
+.work-finance-page summary {
+    cursor: pointer;
+    font-weight: 600;
+    padding: 12px 18px;
+    border-radius: 24px;
+    background: #fcfafb;
+    border: 1px solid var(--line);
+}
+.work-finance-page details[open] > summary {
+    margin-bottom: 12px;
+    color: var(--brand);
+    background: var(--brand-soft);
+}
+.work-finance-page form + details {
+    margin-top: 14px;
+}
+.work-finance-page > .panel:has([name=criterion]) {
+    container-type: inline-size;
+}
+@container (min-width: 720px) {
+    .work-finance-page > .panel form:has([name=criterion]) {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+.closed-shift {
+    border-top: 1px solid var(--line);
+    padding-top: 18px;
+    margin-top: 18px;
+    overflow-wrap: anywhere;
+}
+.work-finance-page .field textarea {
+    min-width: 0;
+    height: 46px;
+    min-height: 46px;
+}
+.work-finance-page > .panel form:not(.inline-form) > .button,
+.work-finance-page > .panel form .field :is(input,select) {
+    min-height: 46px;
+    padding-block: 8px;
+}
+.work-finance-page > .panel form > label:has(input[type=checkbox]) {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    min-height: 46px;
+    font-size: .875rem;
+}
+.work-finance-page > .panel form:has([name=criterion], [name=kpi_met]) .button {
+    grid-column: 1 / -1;
+    justify-self: end;
+}
 @media (max-width: 600px) {
+    .work-finance-page > .panel form:has([name=criterion], [name=kpi_met]) .button {
+        justify-self: stretch;
+    }
     .work-finance-page > .panel {
         padding: 16px;
         margin-bottom: 14px;

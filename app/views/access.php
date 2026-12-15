@@ -127,7 +127,7 @@ $statusLabels = [
     'in_progress' => ['warning', 'Đang xử lý'],
     'escalated' => ['danger', 'Cần quản lý hỗ trợ'],
     'resolved' => ['success', 'Đã xử lý'],
-    'queued' => ['warning', 'Chờ xác nhận in'],
+    'queued' => ['warning', 'Đang chờ in'],
     'printed' => ['success', 'Đã in'],
     'partial' => ['warning', 'In thiếu'],
     'pending_payment' => ['warning', 'Chờ thanh toán'],
@@ -190,11 +190,10 @@ $formatCollectionStatus = static function (array $col): array {
             <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
             <button class="button button-outline button-small" style="width:100%;" name="action" value="logout">Đăng xuất</button>
         </form>
-        <div class="sidebar-note">Chế độ Auth thực tế.<br>Phân quyền theo cơ sở.</div>
     </div>
 </aside>
 
-<div class="admin-workspace">
+<div class="admin-workspace access-workspace">
     <header class="admin-topbar">
         <div class="topbar-title">
             <button id="menu-toggle" type="button" class="button button-quiet button-small" aria-label="Mở menu" aria-expanded="false">
@@ -203,7 +202,7 @@ $formatCollectionStatus = static function (array $col): array {
             <span>Photo Rain <span class="muted">/</span> <?= e($navItems[$page][0]) ?></span>
         </div>
         <div class="topbar-right">
-            <form method="get" style="display:flex;gap:8px;align-items:center;">
+            <form method="get" class="branch-switch">
                 <input type="hidden" name="page" value="<?= e($page) ?>">
                 <label class="sr-only" for="branch-select">Cơ sở</label>
                 <select id="branch-select" class="control" name="branch">
@@ -257,12 +256,11 @@ $formatCollectionStatus = static function (array $col): array {
         <?php if ($page === 'overview'): ?>
             <div class="page-heading">
                 <div>
-                    <span class="eyebrow">PHASE 3–5 · VẬN HÀNH CƠ SỞ</span>
+                    <span class="eyebrow">VẬN HÀNH CƠ SỞ</span>
                     <h1>Tổng quan · <?= e((string) $currentBranch['name']) ?></h1>
-                    <p>Số liệu trực tiếp từ Supabase theo phạm vi cơ sở và vai trò được phân công.</p>
                 </div>
             </div>
-            <div class="stats-grid">
+            <div class="stats-grid overview-stats">
                 <?php if ($canOps): ?>
                     <div class="stat-card">
                         <span>Doanh thu đã xác nhận (30 đơn gần nhất)</span>
@@ -277,7 +275,7 @@ $formatCollectionStatus = static function (array $col): array {
                         <small>Cập nhật từ Kiosk &amp; kỹ thuật</small>
                     </div>
                     <div class="stat-card">
-                        <span>Sự cố đang mở (UC04)</span>
+                        <span>Sự cố đang mở</span>
                         <strong><?= $openIncidentsCount ?></strong>
                         <small>Phiếu chưa đóng tại cơ sở</small>
                     </div>
@@ -295,16 +293,6 @@ $formatCollectionStatus = static function (array $col): array {
                     </div>
                 <?php endif ?>
             </div>
-            <div class="panel" style="padding:1.25rem 1.5rem;">
-                <h2 style="margin-bottom:0.75rem;">Tình trạng kết nối phân hệ</h2>
-                <ul style="margin:0;padding-left:1.2rem;line-height:1.8;">
-                    <li><strong>Phase 2 (Auth &amp; RBAC):</strong> Đã kết nối Supabase Auth, PHP Session &amp; RLS.</li>
-                    <li><strong>Phase 3 (Danh mục, Kiosk, VNPay Sandbox &amp; cấp lượt):</strong> Đã kết nối backend &amp; kiểm tra điều kiện máy/vật tư.</li>
-                    <li><strong>Phase 4 (Storage private, IndexedDB &amp; Gallery QR):</strong> Đã tích hợp <code>customer-photos</code> &amp; khóa chống ghi đè đồng thời.</li>
-                    <li><strong>Phase 5 (Cơ sở/Phòng/Thiết bị, UC04, Kho vật tư/Phụ kiện, In ấn &amp; Media Library):</strong> Đã kết nối PostgreSQL RPC &amp; bucket private <code>media-library</code>.</li>
-                    <li>Phân ca, chấm công và duyệt lương tại mục Ca làm &amp; tiền lương.</li>
-                </ul>
-            </div>
         <?php endif ?>
 
         <?php if ($page === 'equipment' && $canEquipment): ?>
@@ -317,10 +305,10 @@ $formatCollectionStatus = static function (array $col): array {
             </div>
 
             <?php if ($isOwner): ?>
-                <div class="dashboard-grid">
+                <div class="dashboard-grid paired-cards">
                     <div class="panel" style="padding:1.25rem 1.5rem;">
                         <h2>Cập nhật cơ sở đang chọn</h2>
-                        <form method="post" style="display:grid;gap:0.7rem;margin-top:0.75rem;">
+                        <form method="post" class="card-form">
                             <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                             <input type="hidden" name="branch" value="<?= e($site) ?>">
                             <input type="hidden" name="page" value="equipment">
@@ -341,7 +329,7 @@ $formatCollectionStatus = static function (array $col): array {
                     </div>
                     <div class="panel" style="padding:1.25rem 1.5rem;">
                         <h2>Thêm cơ sở mới (Owner)</h2>
-                        <form method="post" style="display:grid;gap:0.7rem;margin-top:0.75rem;">
+                        <form method="post" class="card-form">
                             <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                             <input type="hidden" name="branch" value="<?= e($site) ?>">
                             <input type="hidden" name="page" value="equipment">
@@ -357,7 +345,7 @@ $formatCollectionStatus = static function (array $col): array {
             <?php endif ?>
 
             <div class="panel" style="padding:1.25rem 1.5rem;">
-                <form method="get" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;">
+                <form method="get" class="equipment-filters">
                     <input type="hidden" name="branch" value="<?= e($site) ?>">
                     <input type="hidden" name="page" value="equipment">
                     <label class="field">Tìm phòng / concept <input name="bq" value="<?= e((string) ($_GET['bq'] ?? '')) ?>" placeholder="K02, Classic..."></label>
@@ -382,31 +370,33 @@ $formatCollectionStatus = static function (array $col): array {
                     $ink = (int) ($b['ink_remaining_percent'] ?? 0);
                 ?>
                     <article class="panel equipment-card">
-                        <div class="equipment-top">
-                            <span class="booth-number"><?= e((string) $b['booth_code']) ?></span>
-                            <span class="badge <?= e($bBadge) ?>"><?= e($bText) ?></span>
-                        </div>
-                        <h2><?= e((string) $b['display_name']) ?></h2>
-                        <p><?= e((string) ($b['concept'] ?: 'Chưa gắn concept')) ?> · Sự cố mở: <?= (int) ($b['open_incidents'] ?? 0) ?></p>
-                        <div class="resource-row">
-                            <span>Giấy trong máy</span><strong><?= $paper ?> tờ (tối thiểu <?= (int) ($b['min_paper_required'] ?? 8) ?>)</strong>
-                        </div>
-                        <div class="meter">
-                            <span style="width:<?= min(100, (int) round(($paper / 300) * 100)) ?>%;background:<?= $paper < (int) ($b['min_paper_required'] ?? 8) ? '#be8237' : '#8d2036' ?>"></span>
-                        </div>
-                        <div class="resource-row">
-                            <span>Mực in</span><strong><?= $ink ?>% (tối thiểu <?= (int) ($b['min_ink_required'] ?? 5) ?>%)</strong>
-                        </div>
-                        <div class="meter">
-                            <span style="width:<?= max(0, min(100, $ink)) ?>%;background:<?= $ink < (int) ($b['min_ink_required'] ?? 5) ? '#be8237' : '#8d2036' ?>"></span>
-                        </div>
-                        <p class="muted" style="font-size:0.8rem;margin:0.5rem 0;">
-                            Kiosk: <?= !empty($b['has_active_token']) ? 'Đã cấp mã' : 'Chưa ghép đôi' ?> ·
-                            Lượt hiện tại: <?= !empty($b['active_session_code']) ? e((string) $b['active_session_code']) . ' (' . e((string) $b['active_session_status']) . ')' : 'Trống' ?>
-                        </p>
+                        <div class="equipment-summary">
+                            <div class="equipment-top">
+                                <span class="booth-number"><?= e((string) $b['booth_code']) ?></span>
+                                <span class="badge <?= e($bBadge) ?>"><?= e($bText) ?></span>
+                            </div>
+                            <h2><?= e((string) $b['display_name']) ?></h2>
+                            <p><?= e((string) ($b['concept'] ?: 'Chưa gắn concept')) ?> · Sự cố mở: <?= (int) ($b['open_incidents'] ?? 0) ?></p>
+                            <div class="resource-row">
+                                <span>Giấy trong máy</span><strong><?= $paper ?> tờ (tối thiểu <?= (int) ($b['min_paper_required'] ?? 8) ?>)</strong>
+                            </div>
+                            <div class="meter">
+                                <span style="width:<?= min(100, (int) round(($paper / 300) * 100)) ?>%;background:<?= $paper < (int) ($b['min_paper_required'] ?? 8) ? '#be8237' : '#8d2036' ?>"></span>
+                            </div>
+                            <div class="resource-row">
+                                <span>Mực in</span><strong><?= $ink ?>% (tối thiểu <?= (int) ($b['min_ink_required'] ?? 5) ?>%)</strong>
+                            </div>
+                            <div class="meter">
+                                <span style="width:<?= max(0, min(100, $ink)) ?>%;background:<?= $ink < (int) ($b['min_ink_required'] ?? 5) ? '#be8237' : '#8d2036' ?>"></span>
+                            </div>
+                            <p class="muted" style="font-size:0.8rem;margin:0.5rem 0;">
+                                Kiosk: <?= !empty($b['has_active_token']) ? 'Đã cấp mã' : 'Chưa ghép đôi' ?> ·
+                                Lượt hiện tại: <?= !empty($b['active_session_code']) ? e((string) $b['active_session_code']) . ' (' . e((string) $b['active_session_status']) . ')' : 'Trống' ?>
+                            </p>
 
+                        </div>
                         <?php if ($canTechOrManager): ?>
-                            <form method="post" style="display:grid;gap:6px;margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid var(--line);">
+                            <form method="post" class="equipment-section">
                                 <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                                 <input type="hidden" name="branch" value="<?= e($site) ?>">
                                 <input type="hidden" name="page" value="equipment">
@@ -415,16 +405,16 @@ $formatCollectionStatus = static function (array $col): array {
                                 <?php if ($errorMessage !== '' && $action === 'record_booth_inspection' && ($_POST['booth_id'] ?? '') === $b['booth_id']): ?>
                                     <p class="notice" role="alert"><?= e($errorMessage) ?></p>
                                 <?php endif ?>
-                                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                                <div class="control-pair">
                                     <label class="field">Giấy thực tế <input type="number" min="0" name="paper_remaining" value="<?= $paper ?>"></label>
                                     <label class="field">Mực (%) <input type="number" min="0" max="100" name="ink_remaining_percent" value="<?= $ink ?>"></label>
                                 </div>
-                                <select name="next_status">
+                                <select name="next_status" aria-label="Trạng thái máy sau kiểm tra">
                                     <option value="ready" <?= $b['operational_status'] === 'ready' ? 'selected' : '' ?>>Sẵn sàng</option>
                                     <option value="maintenance" <?= $b['operational_status'] === 'maintenance' ? 'selected' : '' ?>>Bảo trì</option>
                                     <option value="disabled" <?= $b['operational_status'] === 'disabled' ? 'selected' : '' ?>>Tạm khóa</option>
                                 </select>
-                                <input required name="note" placeholder="Nội dung kiểm tra kỹ thuật...">
+                                <input required name="note" aria-label="Nội dung kiểm tra kỹ thuật" placeholder="Nội dung kiểm tra kỹ thuật">
                                 <button class="button button-outline button-small" name="action" value="record_booth_inspection">Lưu kiểm tra</button>
                             </form>
 
@@ -433,7 +423,7 @@ $formatCollectionStatus = static function (array $col): array {
                                 if ($consumables):
                                     $loadIdempKey = bin2hex(random_bytes(16));
                             ?>
-                                <form method="post" style="display:grid;gap:6px;margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid var(--line);">
+                                <form method="post" class="equipment-section">
                                     <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                                     <input type="hidden" name="branch" value="<?= e($site) ?>">
                                     <input type="hidden" name="page" value="equipment">
@@ -447,7 +437,7 @@ $formatCollectionStatus = static function (array $col): array {
                                             </option>
                                         <?php endforeach ?>
                                     </select>
-                                    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+                                    <div class="supply-controls">
                                         <input type="number" min="1" max="100" name="warehouse_qty" value="1" title="SL xuất kho">
                                         <select name="target_kind">
                                             <option value="paper">+ Giấy (tờ)</option>
@@ -461,7 +451,7 @@ $formatCollectionStatus = static function (array $col): array {
                         <?php endif ?>
 
                         <?php if ($canManageBooths): ?>
-                            <form method="post" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid var(--line);">
+                            <form method="post" class="equipment-actions">
                                 <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                                 <input type="hidden" name="branch" value="<?= e($site) ?>">
                                 <input type="hidden" name="page" value="equipment">
@@ -484,7 +474,7 @@ $formatCollectionStatus = static function (array $col): array {
             <?php if ($canManageBooths): ?>
                 <div class="panel" style="padding:1.25rem 1.5rem;">
                     <h2>Thêm phòng &amp; máy chụp mới</h2>
-                    <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:end;margin-top:0.75rem;">
+                    <form method="post" class="management-form equipment-form">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="equipment">
@@ -500,17 +490,17 @@ $formatCollectionStatus = static function (array $col): array {
 
             <div class="panel">
                 <div class="panel-heading"><h2>Danh sách thiết bị theo phòng</h2></div>
-                <form method="get" style="display:flex;gap:8px;flex-wrap:wrap;padding:0 1.25rem 1rem;">
+                <form method="get" class="equipment-filters" style="padding:0 1.25rem 1rem;">
                     <input type="hidden" name="branch" value="<?= e($site) ?>">
                     <input type="hidden" name="page" value="equipment">
-                    <select name="dtype">
+                    <select class="control" name="dtype" aria-label="Loại thiết bị">
                         <option value="">Mọi loại thiết bị</option>
                         <option value="camera" <?= ($_GET['dtype'] ?? '') === 'camera' ? 'selected' : '' ?>>Máy ảnh (Camera)</option>
                         <option value="printer" <?= ($_GET['dtype'] ?? '') === 'printer' ? 'selected' : '' ?>>Máy in (Printer)</option>
                         <option value="lighting" <?= ($_GET['dtype'] ?? '') === 'lighting' ? 'selected' : '' ?>>Đèn</option>
                         <option value="screen" <?= ($_GET['dtype'] ?? '') === 'screen' ? 'selected' : '' ?>>Màn hình</option>
                     </select>
-                    <select name="dstatus">
+                    <select class="control" name="dstatus" aria-label="Trạng thái thiết bị">
                         <option value="">Mọi trạng thái</option>
                         <option value="ready" <?= ($_GET['dstatus'] ?? '') === 'ready' ? 'selected' : '' ?>>Sẵn sàng</option>
                         <option value="maintenance" <?= ($_GET['dstatus'] ?? '') === 'maintenance' ? 'selected' : '' ?>>Bảo trì</option>
@@ -561,7 +551,8 @@ $formatCollectionStatus = static function (array $col): array {
                     </table>
                 </div>
                 <?php if ($canManageBooths): ?>
-                    <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;align-items:end;padding:1rem 1.25rem;border-top:1px solid var(--line);">
+                    <form method="post" class="management-form equipment-form panel-form">
+                        <h3 class="form-heading">Thêm thiết bị mới</h3>
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="equipment">
@@ -594,15 +585,15 @@ $formatCollectionStatus = static function (array $col): array {
         <?php if ($page === 'incidents' && $canIncidents): ?>
             <div class="page-heading">
                 <div>
-                    <span class="eyebrow">UC04 · QUY TRÌNH SỰ CỐ &amp; BẢO TRÌ</span>
+                    <span class="eyebrow">QUY TRÌNH SỰ CỐ &amp; BẢO TRÌ</span>
                     <h1>Báo cáo và xử lý sự cố thiết bị</h1>
                     <p>Ghi nhận sự cố bảo toàn nguyên vẹn đơn/ảnh khách hàng, tiếp nhận phân công kỹ thuật, cập nhật xử lý và kiểm tra điều kiện đưa máy về Sẵn sàng.</p>
                 </div>
             </div>
 
             <div class="panel" style="padding:1.25rem 1.5rem;">
-                <h2>Ghi nhận sự cố mới (UC04)</h2>
-                <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end;margin-top:0.75rem;">
+                <h2>Ghi nhận sự cố mới</h2>
+                <form method="post" class="management-form incident-form">
                     <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                     <input type="hidden" name="branch" value="<?= e($site) ?>">
                     <input type="hidden" name="page" value="incidents">
@@ -630,9 +621,11 @@ $formatCollectionStatus = static function (array $col): array {
                             <option value="critical">Nghiêm trọng (dừng máy)</option>
                         </select>
                     </label>
-                    <label class="field" style="grid-column:span 2;">Mô tả sự cố * <input required name="summary" placeholder="VD: Kẹt giấy máy in giữa ca, không ảnh hưởng ảnh số"></label>
-                    <label><input type="checkbox" name="pause_booth"> Tạm chuyển máy sang Bảo trì</label>
-                    <button class="button button-primary" name="action" value="open_incident">Gửi phiếu sự cố</button>
+                    <label class="field incident-summary">Mô tả sự cố * <input required name="summary" placeholder="VD: Kẹt giấy máy in giữa ca, không ảnh hưởng ảnh số"></label>
+                    <div class="submit-options">
+                        <button class="button button-primary" name="action" value="open_incident">Gửi phiếu sự cố</button>
+                        <label><input type="checkbox" name="pause_booth"> Tạm chuyển máy sang Bảo trì</label>
+                    </div>
                 </form>
             </div>
 
@@ -641,7 +634,7 @@ $formatCollectionStatus = static function (array $col): array {
                 <div class="table-scroll">
                     <table>
                         <thead>
-                            <tr><th>Máy / Thiết bị</th><th>Mức độ &amp; Mô tả</th><th>Nhân sự</th><th>Trạng thái</th><th>Xử lý UC04</th></tr>
+                            <tr><th>Máy / Thiết bị</th><th>Mức độ &amp; Mô tả</th><th>Nhân sự</th><th>Trạng thái</th><th>Xử lý</th></tr>
                         </thead>
                         <tbody>
                             <?php if (!$incidentsList): ?>
@@ -738,7 +731,7 @@ $formatCollectionStatus = static function (array $col): array {
                 <div>
                     <span class="eyebrow">KHO VẬT TƯ &amp; PHỤ KIỆN CƠ SỞ</span>
                     <h1>Quản lý tồn kho, biến động &amp; phụ kiện</h1>
-                    <p>Tách biệt kho cơ sở với giấy/mực trong máy. Mọi biến động dùng PostgreSQL transaction nguyên tử, không cho xuất vượt tồn và không thể sửa/xóa lịch sử.</p>
+                    <p>Tồn kho tại cơ sở được tính riêng với giấy và mực đã nạp vào máy.</p>
                 </div>
             </div>
 
@@ -750,7 +743,7 @@ $formatCollectionStatus = static function (array $col): array {
             </div>
 
             <div class="panel" style="padding:1.25rem 1.5rem;">
-                <form method="get" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;">
+                <form method="get" class="management-form stock-filters">
                     <input type="hidden" name="branch" value="<?= e($site) ?>">
                     <input type="hidden" name="page" value="inventory">
                     <label class="field">Tìm SKU / Tên <input name="iq" value="<?= e((string) ($_GET['iq'] ?? '')) ?>" placeholder="Giấy in, Kính..."></label>
@@ -791,7 +784,7 @@ $formatCollectionStatus = static function (array $col): array {
                                         $moveIdempKey = bin2hex(random_bytes(16));
                                     ?>
                                         <td>
-                                            <form method="post" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                                            <form method="post" class="stock-movement">
                                                 <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                                                 <input type="hidden" name="branch" value="<?= e($site) ?>">
                                                 <input type="hidden" name="page" value="inventory">
@@ -818,8 +811,8 @@ $formatCollectionStatus = static function (array $col): array {
                                                 <?php else: ?>
                                                     <input type="hidden" name="direction" value="out">
                                                 <?php endif ?>
-                                                <input type="number" min="1" name="quantity" value="1" style="width:70px;">
-                                                <input name="note" placeholder="Lý do / ghi chú..." style="width:140px;">
+                                                <input type="number" min="1" name="quantity" value="1">
+                                                <input name="note" placeholder="Lý do / ghi chú...">
                                                 <button class="button button-outline button-small" name="action" value="record_stock_movement">Ghi nhận</button>
                                             </form>
                                         </td>
@@ -830,7 +823,8 @@ $formatCollectionStatus = static function (array $col): array {
                     </table>
                 </div>
                 <?php if ($isOwner): ?>
-                    <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;align-items:end;padding:1rem 1.25rem;border-top:1px solid var(--line);">
+                    <form method="post" class="management-form panel-form stock-catalogue">
+                        <h3 class="form-heading">Danh mục mặt hàng</h3>
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="inventory">
@@ -859,7 +853,7 @@ $formatCollectionStatus = static function (array $col): array {
                     </form>
                 <?php endif ?>
                 <?php if ($canManageBooths && !empty($globalInventoryCatalog)): ?>
-                    <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;align-items:end;padding:1rem 1.25rem;border-top:1px solid var(--line);">
+                    <form method="post" class="management-form panel-form stock-settings">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="inventory">
@@ -954,16 +948,16 @@ $formatCollectionStatus = static function (array $col): array {
         ?>
             <div class="page-heading">
                 <div>
-                    <span class="eyebrow">KHO TƯ LIỆU MEDIA PRIVATE · BUCKET MEDIA-LIBRARY</span>
+                    <span class="eyebrow">KHO TƯ LIỆU</span>
                     <h1>Quản lý thư mục và tư liệu Media</h1>
-                    <p>Tư liệu được lưu tách biệt tại bucket private <code>media-library</code>, không trộn với ảnh khách hàng (<code>customer-photos</code>).</p>
+                    <p>Tư liệu được lưu riêng với ảnh khách hàng.</p>
                 </div>
             </div>
 
-            <div class="dashboard-grid">
+            <div class="dashboard-grid paired-cards">
                 <div class="panel" style="padding:1.25rem 1.5rem;">
                     <h2>Tạo thư mục tư liệu</h2>
-                    <form method="post" style="display:grid;gap:0.75rem;margin-top:0.75rem;">
+                    <form method="post" class="card-form">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="media">
@@ -983,7 +977,7 @@ $formatCollectionStatus = static function (array $col): array {
 
                 <div class="panel" style="padding:1.25rem 1.5rem;">
                     <h2>Upload tệp tư liệu mới</h2>
-                    <form method="post" enctype="multipart/form-data" style="display:grid;gap:0.75rem;margin-top:0.75rem;">
+                    <form method="post" enctype="multipart/form-data" class="card-form">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="media">
@@ -996,7 +990,7 @@ $formatCollectionStatus = static function (array $col): array {
                             </select>
                         </label>
                         <label class="field">Tên tư liệu * <input required name="name" placeholder="VD: Overlay Giáng Sinh PNG"></label>
-                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                        <div class="control-pair media-file-fields">
                             <label class="field">Phân loại
                                 <select name="asset_kind">
                                     <option value="frame">Khung ảnh (frame)</option>
@@ -1015,7 +1009,7 @@ $formatCollectionStatus = static function (array $col): array {
             </div>
 
             <div class="panel" style="padding:1.25rem 1.5rem;">
-                <form method="get" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;">
+                <form method="get" class="management-form media-filters">
                     <input type="hidden" name="branch" value="<?= e($site) ?>">
                     <input type="hidden" name="page" value="media">
                     <label class="field">Thư mục
@@ -1120,14 +1114,14 @@ $formatCollectionStatus = static function (array $col): array {
         <?php if ($page === 'photos' && $canPhotoSupport): ?>
             <div class="page-heading">
                 <div>
-                    <span class="eyebrow">UC02 &amp; UC03 · HỖ TRỢ ẢNH KHÁCH HÀNG</span>
+                    <span class="eyebrow">HỖ TRỢ ẢNH KHÁCH HÀNG</span>
                     <h1>Tra cứu bộ ảnh khách &amp; Cấp lại QR</h1>
                     <p>Tìm theo mã đơn, mã giao dịch, mã lượt chụp hoặc thời gian chụp tại cơ sở. Đối chiếu chứng từ trước khi cấp lại QR.</p>
                 </div>
             </div>
 
             <div class="panel" style="padding:1.25rem 1.5rem;">
-                <form method="get" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end;">
+                <form method="get" class="photo-search">
                     <input type="hidden" name="branch" value="<?= e($site) ?>">
                     <input type="hidden" name="page" value="photos">
                     <label class="field">Mã đơn / giao dịch / lượt chụp
@@ -1218,7 +1212,7 @@ $formatCollectionStatus = static function (array $col): array {
                                 </table>
                             </div>
 
-                            <h3 style="margin-top:1.25rem;">2. Trạng thái từng vị trí tệp (Storage)</h3>
+                            <h3 style="margin-top:1.25rem;">2. Trạng thái từng tệp ảnh</h3>
                             <div class="table-scroll">
                                 <table>
                                     <thead><tr><th>Vị trí</th><th>Trạng thái</th><th>Định dạng / Dung lượng</th><th>Xác minh</th></tr></thead>
@@ -1274,7 +1268,7 @@ $formatCollectionStatus = static function (array $col): array {
                                 <button class="button button-primary" name="action" value="reissue_qr">Thu hồi link cũ &amp; Cấp lại QR</button>
                             </form>
 
-                            <h3 style="margin-top:1.25rem;">4. Nhật ký cấp lại (Audit Logs)</h3>
+                            <h3 style="margin-top:1.25rem;">4. Nhật ký cấp lại mã QR</h3>
                             <?php if (empty($collectionDetail['audit_logs'])): ?>
                                 <p class="muted">Chưa có lần cấp lại QR nào.</p>
                             <?php else: ?>
@@ -1295,66 +1289,7 @@ $formatCollectionStatus = static function (array $col): array {
         <?php endif ?>
 
         <?php if ($page === 'orders' && $canOps): ?>
-            <div class="page-heading">
-                <div>
-                    <span class="eyebrow">ĐƠN HÀNG, VNPAY SANDBOX &amp; LỆNH IN</span>
-                    <h1>Theo dõi đơn dịch vụ, lượt chụp &amp; xác nhận in</h1>
-                    <p>Thanh toán thành công chỉ tạo yêu cầu in chờ xác nhận. Vật tư giấy trên máy chỉ trừ một lần khi xác nhận kết quả in thực tế.</p>
-                </div>
-            </div>
-
-            <div class="panel">
-                <div class="panel-heading"><h2>Lệnh in ảnh (Print Jobs)</h2></div>
-                <div class="table-scroll">
-                    <table>
-                        <thead><tr><th>Đơn / Lượt</th><th>Máy chụp</th><th>Loại &amp; Trạng thái</th><th>Số bản</th><th>Xác nhận thực tế / In lại</th></tr></thead>
-                        <tbody>
-                            <?php if (!$printJobs): ?>
-                                <tr><td colspan="5" class="muted">Chưa có lệnh in nào tại cơ sở.</td></tr>
-                            <?php else: foreach ($printJobs as $pj):
-                                [$pBadge, $pText] = $statusLabels[$pj['status'] ?? 'queued'] ?? ['neutral', $pj['status']];
-                            ?>
-                                <tr>
-                                    <td><strong><?= e((string) $pj['order_code']) ?></strong><small><?= e((string) $pj['session_code']) ?></small></td>
-                                    <td><?= e((string) $pj['booth_name']) ?></td>
-                                    <td><code><?= e((string) $pj['kind']) ?></code> <span class="badge <?= e($pBadge) ?>"><?= e($pText) ?></span></td>
-                                    <td>Yêu cầu: <?= (int) $pj['requested_copies'] ?> · Đã in: <?= (int) $pj['printed_copies'] ?> · Hỏng: <?= (int) $pj['wasted_copies'] ?></td>
-                                    <td>
-                                        <?php if (empty($pj['supplies_deducted'])): ?>
-                                            <form method="post" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                                                <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
-                                                <input type="hidden" name="branch" value="<?= e($site) ?>">
-                                                <input type="hidden" name="page" value="orders">
-                                                <input type="hidden" name="print_job_id" value="<?= e((string) $pj['id']) ?>">
-                                                <select name="status">
-                                                    <option value="printed">Đã in xong</option>
-                                                    <option value="partial">In thiếu (một phần)</option>
-                                                    <option value="failed">Lỗi in</option>
-                                                </select>
-                                                <input type="number" min="0" max="<?= (int) $pj['requested_copies'] ?>" name="printed_copies" value="<?= (int) $pj['requested_copies'] ?>" style="width:60px;" title="Số bản đạt">
-                                                <input type="number" min="0" name="wasted_copies" value="0" style="width:60px;" title="Số tờ hỏng">
-                                                <input name="error_description" placeholder="Ghi chú in..." style="width:120px;">
-                                                <button class="button button-primary button-small" name="action" value="confirm_print_job">Xác nhận in</button>
-                                            </form>
-                                        <?php else: ?>
-                                            <small>Đã đối chiếu bởi <?= e((string) ($pj['confirmed_by_email'] ?? '-')) ?></small>
-                                            <form method="post" style="display:inline-flex;gap:6px;margin-top:4px;">
-                                                <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
-                                                <input type="hidden" name="branch" value="<?= e($site) ?>">
-                                                <input type="hidden" name="page" value="orders">
-                                                <input type="hidden" name="session_id" value="<?= e((string) $pj['session_id']) ?>">
-                                                <input type="number" min="1" max="8" name="copies" value="1" style="width:55px;">
-                                                <input name="note" placeholder="Lý do in lại" style="width:110px;">
-                                                <button class="button button-outline button-small" name="action" value="create_reprint_job">In lại</button>
-                                            </form>
-                                        <?php endif ?>
-                                    </td>
-                                </tr>
-                            <?php endforeach; endif ?>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+            <?php require __DIR__ . '/partials/print-jobs.php'; ?>
 
             <div class="panel">
                 <div class="panel-heading"><h2>Đơn dịch vụ gần nhất</h2></div>
@@ -1502,15 +1437,15 @@ $formatCollectionStatus = static function (array $col): array {
         <?php if ($page === 'accounts' && $isOwner): ?>
             <div class="page-heading">
                 <div>
-                    <span class="eyebrow">PHASE 2 &amp; 4 · QUẢN TRỊ QUYỀN</span>
+                    <span class="eyebrow">QUẢN TRỊ QUYỀN</span>
                     <h1>Quản lý tài khoản nhân viên</h1>
-                    <p>Gán vai trò theo cơ sở, cấp quyền hỗ trợ ảnh khách (UC03) cho nhân viên trực ca và khóa quyền khi nhân sự nghỉ việc.</p>
+                    <p>Gán vai trò theo cơ sở, cấp quyền hỗ trợ ảnh khách cho nhân viên trực ca và khóa quyền khi nhân sự nghỉ việc.</p>
                 </div>
             </div>
             <div class="panel">
                 <div class="table-scroll">
                     <table>
-                        <thead><tr><th>Email</th><th>Vai trò</th><th>Trạng thái</th><th>Hỗ trợ ảnh (UC03)</th></tr></thead>
+                        <thead><tr><th>Email</th><th>Vai trò</th><th>Trạng thái</th><th>Hỗ trợ ảnh</th></tr></thead>
                         <tbody>
                             <?php foreach ($accounts as $account): ?>
                                 <tr>
@@ -1541,10 +1476,10 @@ $formatCollectionStatus = static function (array $col): array {
                     </table>
                 </div>
             </div>
-            <div class="dashboard-grid">
+            <div class="dashboard-grid paired-cards">
                 <div class="panel" style="padding:1.5rem;">
                     <h2>Gán vai trò tại cơ sở</h2>
-                    <form method="post" style="display:grid;gap:0.9rem;margin-top:1rem;">
+                    <form method="post" class="card-form">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="accounts">
@@ -1554,18 +1489,20 @@ $formatCollectionStatus = static function (array $col): array {
                                 <option value="<?= e($code) ?>"><?= e($label) ?></option>
                             <?php endforeach ?>
                         </select></label>
-                        <label><input type="checkbox" name="locked"> Khóa quyền tại cơ sở</label>
-                        <button class="button button-primary" name="action" value="account">Lưu phân quyền</button>
+                        <div class="submit-options">
+                            <button class="button button-primary" name="action" value="account">Lưu phân quyền</button>
+                            <label><input type="checkbox" name="locked"> Khóa quyền tại cơ sở</label>
+                        </div>
                     </form>
                 </div>
                 <div class="panel" style="padding:1.5rem;">
                     <h2>Khóa / mở khóa toàn hệ thống</h2>
-                    <form method="post" style="display:grid;gap:0.9rem;margin-top:1rem;">
+                    <form method="post" class="card-form">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="accounts">
                         <label class="field">Email nhân viên <input required name="email" type="email"></label>
-                        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                        <div class="account-actions">
                             <button class="button button-primary" name="action" value="lock">Khóa toàn hệ thống</button>
                             <button class="button button-outline" name="action" value="unlock">Mở khóa toàn hệ thống</button>
                         </div>
@@ -1593,7 +1530,7 @@ $formatCollectionStatus = static function (array $col): array {
         <?php endif ?>
     </main>
     <footer class="admin-footer">
-        Photo Rain Studio <span>Phase 5 · Vận hành, UC04, Kho vật tư &amp; Media Library</span>
+        Photo Rain Studio
     </footer>
 </div>
 <script>

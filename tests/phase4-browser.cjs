@@ -86,9 +86,13 @@ async function run() {
         await page.locator('[data-camera="classic"]').waitFor();
         await page.locator('#next-button').click();
         await page.locator('[data-frame="strip"]').click();
+        assert.equal(await page.locator('[data-frame="strip"]').getAttribute('aria-pressed'), 'true');
+        await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
+        assert.equal(await page.locator('[data-layout]').count(), 2);
+        assert.equal(await page.locator('.frame-heading h1').innerText(), 'Chọn 1 khung');
+        await page.locator('[data-layout="triple"]').click();
         await page.locator('#next-button').click();
-        await page.locator('[data-layout="standard"]').click();
-        await page.locator('#next-button').click();
+        assert.equal(await page.locator('.frame-heading h1').innerText(), 'Chọn 1 frame');
         await page.locator('[data-template="landscape"]').click();
         await page.locator('#next-button').click();
         await page.locator('#next-button').click();
@@ -96,6 +100,7 @@ async function run() {
 
         const orderCode = (await page.locator('.eyebrow').nth(1).innerText()).replace('ĐƠN DỊCH VỤ ', '').trim();
         const st = await (await context.request.get(`${origin}/api/kiosk/order-status.php?order_code=${orderCode}`)).json();
+        assert.equal(Number(st.amount_vnd), 80000);
         const ipnQs = signVnpay({
             vnp_TmnCode: TMN,
             vnp_Amount: String(st.amount_vnd * 100),
@@ -135,6 +140,9 @@ async function run() {
         await page.locator('#caption').waitFor({ timeout: 15000 });
         assert.ok(await page.locator('.print-preview').evaluate(canvas => canvas.width > canvas.height),
             'Selected landscape template survives a reload during capture');
+        assert.equal(await page.locator('[data-shot][aria-pressed="true"]').count(), 3);
+        await page.locator('[data-shot="3"]').click();
+        assert.equal(await page.locator('[data-shot="3"]').getAttribute('aria-pressed'), 'true');
         await page.locator('#caption').fill('Phase 4 Browser Test');
         await page.locator('[data-color="#f2d8df"]').click();
 
@@ -161,12 +169,26 @@ async function run() {
         }, { timeout: 12000 });
         // Session is still 'step 6' with #handoff-sync-btn visible; reload now recovers lost QR via recover_lost_qr=true!
         expectedErrorPath = null;
+        await page.route('**/api/kiosk/finalize-session.php', async route => {
+            const response = await route.fetch();
+            const json = await response.json();
+            assert.equal(json.print_job.status, 'printed');
+            json.print_job.status = 'queued';
+            await route.fulfill({ response, json });
+        }, { times: 1 });
         await page.reload();
         await page.waitForFunction(() => {
             const badge = document.querySelector('#sync-badge');
             return badge && badge.textContent.includes('Đã lưu đủ 5/5 ảnh');
         }, { timeout: 15000 });
         await page.locator('#download-qr svg').waitFor();
+        assert.match(await page.locator('#print-notice').innerText(), /Lệnh in đang chờ/);
+        const originalLink = await page.locator('#qr-note a').getAttribute('href');
+        await page.locator('#print-notice').filter({hasText:'Đã mô phỏng in'}).waitFor({timeout:12000});
+        assert.equal(await page.locator('#qr-note a').getAttribute('href'), originalLink);
+        assert.equal(await page.locator('#download-strip').count(), 0);
+        assert.equal(await page.getByRole('button', {name:/PNG/i}).count(), 0);
+        assert.match(await page.locator('#print-notice').innerText(), /Đã mô phỏng in 2 bản/);
         const galleryHref = await page.locator('#qr-note a').getAttribute('href');
         assert.ok(galleryHref && galleryHref.includes('gallery?token='));
 
@@ -175,8 +197,9 @@ async function run() {
         await page.locator('#new-session').click();
         await page.locator('[data-camera="classic"]').waitFor();
         await page.locator('#next-button').click();
-        await page.locator('[data-frame="strip"]').click();
-        await page.locator('#next-button').click();
+        await page.locator('[data-frame="grid"]').click();
+        assert.equal(await page.locator('[data-frame="grid"]').getAttribute('aria-pressed'), 'true');
+        await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
         await page.locator('[data-layout="standard"]').click();
         await page.locator('#next-button').click();
         await page.locator('[data-template="landscape"]').click();
@@ -185,6 +208,7 @@ async function run() {
         await page.locator('#payment-qr svg').waitFor();
         const order2Code = (await page.locator('.eyebrow').nth(1).innerText()).replace('ĐƠN DỊCH VỤ ', '').trim();
         const st2 = await (await context.request.get(`${origin}/api/kiosk/order-status.php?order_code=${order2Code}`)).json();
+        assert.equal(Number(st2.amount_vnd), 100000);
         const ipn2Qs = signVnpay({
             vnp_TmnCode: TMN,
             vnp_Amount: String(st2.amount_vnd * 100),
@@ -200,6 +224,8 @@ async function run() {
         await page.locator('#skip-capture-test').click();
         await page.locator('#caption').waitFor({ timeout: 25000 });
 
+        assert.equal(await page.locator('[data-shot]').count(), 0);
+        assert.equal(await page.locator('.print-preview').evaluate(canvas => canvas.width), 1440);
         expectedErrorPath = '/api/kiosk/upload-photo.php';
         await page.route('**/api/kiosk/upload-photo.php', (route) =>
             route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, message: 'Tạm ngưng upload' }) })
@@ -239,6 +265,27 @@ async function run() {
         assert.equal(imgsLoaded, true, 'All Gallery images must load cleanly from Storage signed URLs');
         const overflow = await mobilePage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
         assert.equal(overflow, false, 'Mobile Gallery must not overflow horizontally');
+
+        // Render the demo gallery with browser-only photos using the same gallery module.
+        await mobilePage.evaluate(() => {
+            const canvas = document.createElement('canvas');
+            sessionStorage.setItem('photorain.gallery', JSON.stringify({
+                strip:canvas.toDataURL(), photos:Array(4).fill(canvas.toDataURL('image/jpeg')),
+                camera:'Classic', frame:'Strip'
+            }));
+        });
+        await mobilePage.route('**/gallery-demo', route => route.fulfill({
+            contentType:'text/html',
+            body:'<div id="gallery-content"></div><script type="module" src="/assets/js/gallery.js"></script>'
+        }));
+        await mobilePage.goto(origin + '/gallery-demo');
+        await mobilePage.locator('.gallery-thumbnails img').first().waitFor({timeout:5000});
+        const png = mobilePage.waitForEvent('download');
+        await mobilePage.getByRole('button', {name:'Tải bộ ảnh PNG'}).click();
+        assert.equal((await png).suggestedFilename(),'photo-rain.png');
+        const download = mobilePage.waitForEvent('download');
+        await mobilePage.locator('.gallery-thumbnails a').first().click();
+        assert.equal((await download).suggestedFilename(),'photo-rain-1.jpg');
 
         // Invalid token Gallery check (zero sample image!)
         await mobilePage.goto(`${origin}/gallery?token=invalid`);

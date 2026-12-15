@@ -31,14 +31,15 @@ return [
     'frames' => [
         [
             'id' => 'strip',
-            'name' => 'Dải ảnh',
+            'name' => 'Khung nhỏ',
             'description' => '4 khoảnh khắc · 5 × 15 cm',
-            'price' => 70000,
+            'price' => 80000,
         ],
         [
             'id' => 'grid',
             'name' => 'Khung lớn',
-            'description' => '4 khoảnh khắc · 10 × 15 cm',
+            'description' => '5 khoảnh khắc · 10 × 15 cm',
+            'capture_count' => 5,
             'price' => 100000,
         ],
     ],

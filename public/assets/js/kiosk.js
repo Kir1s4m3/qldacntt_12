@@ -1,5 +1,5 @@
-import { money, escapeHtml as e, toast, initDialogs, drawQr, download } from './shared.js';
-import { drawFrame, layouts, templates } from './kiosk-frame.js';
+import { money, escapeHtml as e, toast, initDialogs, drawQr } from './shared.js';
+import { drawFrame, framePattern, layouts, templates } from './kiosk-frame.js';
 import * as idb from './kiosk-idb.js';
 
 const config = JSON.parse(document.querySelector('#app-config').textContent);
@@ -30,6 +30,7 @@ const state = {
     camera: defaultCameraId(),
     frame: defaultFrameId(),
     frameStage: 0,
+    printShots: [],
     layout: 'standard',
     template: 'stars',
     copies: defaultCopies(),
@@ -215,7 +216,7 @@ function renderUnavailableScreen() {
 
 function frameOptions() {
     return { frame: state.frame, layout: state.layout, template: state.template,
-        count: captureCount(), color: state.color, caption: state.caption };
+        count: captureCount(), printShots: state.printShots, color: state.color, caption: state.caption };
 }
 
 function loadFramePhotos(sources) {
@@ -277,7 +278,8 @@ function render() {
     next.disabled = state.step === 3 || state.step === 4 || state.busy;
     next.hidden = state.step === 6;
     back.hidden = state.step === 6;
-    next.textContent = state.step === 5 ? 'Hoàn tất & lưu ảnh' : 'Tiếp theo';
+    next.textContent = state.step === 5 ? 'Hoàn tất & lưu ảnh' :
+        state.step === 1 && state.frameStage === 0 ? 'Tiếp tục' : 'Tiếp theo';
     summaryEl.textContent = state.step
         ? `${currentCamera().name} · ${currentFrame().name} · ${state.copies} bản in · ${money(total())}`
         : 'Một chút tự nhiên. Một chút là chính bạn.';
@@ -341,44 +343,52 @@ function frameScreen() {
     const stage = state.frameStage;
     const sizeName = frame => ({ strip: 'Khung nhỏ', grid: 'Khung lớn' }[frame.id] || frame.name);
     const size = currentFrame();
-    const patterns = layouts(state.frame, captureCount());
-    const titles = ['Chọn kích thước khung', 'Chọn bố cục', 'Chọn mẫu khung'];
+    const patterns = layouts(state.frame);
+    const titles = ['Chọn khung', 'Chọn 1 khung', 'Chọn 1 frame'];
     const fields = ['frame', 'layout', 'template'];
     const field = fields[stage];
     let choices;
     if (stage === 0) {
-        choices = config.frames.map(frame => ({ id: frame.id, name: sizeName(frame), note: money(frame.price) + ' / lượt' }));
+        choices = config.frames.map(frame => ({ id: frame.id, name: sizeName(frame), note: money(frame.price) }));
     } else if (stage === 1) {
         choices = patterns.map((pattern, i) => ({
-            id: pattern.id, name: '0' + (i + 1), note: pattern.columns + ' cột · ' + pattern.slots + ' ô ảnh',
+            id: pattern.id, name: '0' + (i + 1), label: pattern.slots / pattern.columns + ' hàng, ' + pattern.columns + ' cột',
         }));
     } else {
-        choices = templates;
+        const mosaic = state.frame === 'grid' && state.layout === 'mosaic';
+        choices = templates
+            .filter(item => !mosaic || item.id !== 'landscape')
+            .map(item => framePattern(state.frame, state.layout, item.id).cover
+                ? { ...item, name: '1 ảnh lớn + 4 ảnh nhỏ' } : item);
+        if (!choices.some(item => item.id === state.template)) state.template = choices[0].id;
     }
-    const description = stage ? e(sizeName(size)) + ' · ' + money(size.price) + ' / lượt'
-        : 'Chọn một kích thước để xem các bố cục ảnh.';
-    content.innerHTML = heading('02', titles[stage], description) +
-        '<div class="frame-options">' + choices.map(choice => {
+    content.innerHTML = `<header class="frame-heading"><h1>${titles[stage]}</h1>
+        ${stage ? `<p>${e(sizeName(size))} - <b>${money(size.price)}/khung</b></p>` : ''}</header>
+        <div class="frame-options frame-${field}">` + choices.map(choice => {
             const selected = choice.id === state[field];
             return `<button type="button" class="choice-card frame-choice ${selected ? 'selected' : ''}"
-                data-${field}="${e(choice.id)}" aria-pressed="${selected}">
+                data-${field}="${e(choice.id)}" aria-pressed="${selected}"
+                ${stage === 2 ? `aria-label="${e(choice.name)}"` : choice.label ? `aria-label="${choice.name}, ${choice.label}"` : ''}>
                 <span class="choice-check" aria-hidden="true">✓</span>
-                <canvas aria-hidden="true"></canvas><strong>${e(choice.name)}</strong>
+                <span class="frame-paper"><canvas aria-hidden="true"></canvas></span>
+                ${stage === 2 ? '' : `<strong>${e(choice.name)}</strong>`}
                 ${choice.note ? '<small>' + e(choice.note) + '</small>' : ''}</button>`;
         }).join('') + '</div>';
     if (stage === 2) {
-        const pattern = patterns.find(item => item.id === state.layout);
+        const pattern = framePattern(state.frame, state.layout, state.template);
         if (pattern.slots > captureCount()) {
             content.insertAdjacentHTML('beforeend', `<p class="selection-tip">Lượt chụp gồm ${captureCount()} ảnh. Các ô cùng số dùng chung một ảnh.</p>`);
+        } else if (pattern.slots < captureCount()) {
+            content.insertAdjacentHTML('beforeend', `<p class="selection-tip">Sau khi chụp, bạn chọn ${pattern.slots} trong ${captureCount()} ảnh để in.</p>`);
         }
-        const index = templates.findIndex(item => item.id === state.template);
+        const index = choices.findIndex(item => item.id === state.template);
         content.insertAdjacentHTML('beforeend', `<div class="template-pager">
             <button class="button button-outline" aria-label="Mẫu trước" data-offset="-1">‹</button>
-            <span>${index + 1} / ${templates.length}</span>
+            <span>${index + 1} / ${choices.length}</span>
             <button class="button button-outline" aria-label="Mẫu sau" data-offset="1">›</button></div>`);
         content.querySelectorAll('[data-offset]').forEach(button => {
             button.onclick = () => {
-                state.template = templates[(index + Number(button.dataset.offset) + templates.length) % templates.length].id;
+                state.template = choices[(index + Number(button.dataset.offset) + choices.length) % choices.length].id;
                 render();
                 content.querySelector(`[data-offset="${button.dataset.offset}"]`).focus();
             };
@@ -394,6 +404,7 @@ function frameScreen() {
                 state.layout = 'standard';
                 state.template = 'stars';
             }
+            if (stage < 2) state.printShots = [];
             state[field] = id;
             state.copies = Math.max(includedCopies(), Math.min(maxCopies(), state.copies));
             render();
@@ -550,6 +561,7 @@ async function persistLocalSessionMeta(stepOverride = state.step, backgroundReco
             camera: state.camera,
             frame: state.frame,
             layout: state.layout,
+            printShots: state.printShots,
             template: state.template,
             copies: state.copies,
             color: state.color,
@@ -787,7 +799,7 @@ function captureScreen() {
             heading(
                 '05',
                 'Cứ cười theo cách của bạn.',
-                'Chúng mình sẽ chụp 4 tấm. Mỗi tấm có 3 giây để bạn tạo dáng.'
+                `Chúng mình sẽ chụp ${totalShots} tấm. Mỗi tấm có 3 giây để bạn tạo dáng.`
             ) +
             /* HTML */ `<div class="capture-stage">
                     <img
@@ -808,7 +820,7 @@ function captureScreen() {
                 </div>
                 <div class="capture-actions">
                     <button id="start-capture" class="button button-primary">
-                        Bắt đầu chụp 4 tấm</button
+                        Bắt đầu chụp ${totalShots} tấm</button
                     ><button id="enable-camera" class="button button-outline">
                         Dùng webcam của tôi
                     </button>
@@ -1165,6 +1177,11 @@ async function skipCaptureWithRandomPhotos() {
 }
 
 function decorateScreen() {
+    const { slots } = framePattern(state.frame, state.layout, state.template);
+    const chooseShots = slots < captureCount();
+    if (chooseShots && state.printShots?.length !== slots) {
+        state.printShots = Array.from({ length: slots }, (_, i) => i);
+    }
     content.innerHTML =
         heading(
             '06',
@@ -1175,6 +1192,10 @@ function decorateScreen() {
             <div class="preview-stage">${preview()}</div>
             <div>
                 <h2>Chiếc khung của bạn</h2>
+                ${chooseShots ? `<label>Chọn ${slots} ảnh để in</label><p class="muted">Chạm ảnh khác để thay ảnh đầu tiên trong khung.</p>
+                    <div class="print-shots">${state.photos.map((src, i) =>
+                        `<button type="button" data-shot="${i}" aria-label="Ảnh ${i+1}" aria-pressed="${state.printShots.includes(i)}">
+                            <img src="${e(src)}" alt=""></button>`).join('')}</div>` : ''}
                 <label>Màu khung</label>
                 <div class="color-options">
                     ${[
@@ -1203,9 +1224,18 @@ function decorateScreen() {
                         value="${e(state.caption)}"
                         placeholder="Một lời nhắn nhỏ…"
                 /></label>
-                <p class="muted">Tối đa 48 ký tự. Cả ${captureCount()} ảnh sẽ được ghép vào khung đã chọn.</p>
+                <p class="muted">Tối đa 48 ký tự.</p>
             </div>
         </div>`;
+    content.querySelectorAll('[data-shot]').forEach(button => {
+        button.onclick = () => {
+            const index = Number(button.dataset.shot);
+            if (state.printShots.includes(index)) return;
+            state.printShots = [...state.printShots.slice(1), index];
+            persistLocalSessionMeta(5);
+            render();
+        };
+    });
     content.querySelectorAll('[data-color]').forEach(
         (button) =>
             (button.onclick = () => {
@@ -1311,7 +1341,6 @@ async function syncSessionToCloud() {
                 session_code: state.sessionCode,
                 frame_color: state.color,
                 caption: state.caption,
-                queue_print: true,
                 recover_lost_qr: !state.sync?.gallery_url,
             }),
         });
@@ -1329,6 +1358,9 @@ async function syncSessionToCloud() {
 
         state.sync = { ...(state.sync || {}), ...finData };
         if (finData.complete && (finData.gallery_url || finData.link_already_exists)) {
+            if (finData.print_job?.status === 'queued') {
+                watchQueuedPrint(state.sessionCode, content.querySelector('#print-notice'));
+            }
             await idb.deleteSession(state.sessionCode);
             config.active_session = null;
             if (config.booth_info) {
@@ -1343,6 +1375,41 @@ async function syncSessionToCloud() {
         if (state.step === 6) {
             updateSyncStatusDom();
         }
+    }
+}
+
+async function watchQueuedPrint(code, notice) {
+    const active = () => notice?.isConnected && state.sessionCode === code && state.sync?.print_job?.status === 'queued';
+    while (active()) {
+        await new Promise(resolve => setTimeout(resolve, 5000));
+        if (!active()) return;
+        if (document.hidden) continue;
+        try {
+            const response = await fetch(`api/kiosk/session-progress.php?session_code=${encodeURIComponent(code)}`, { cache: 'no-store' });
+            if (response.status === 401 || response.status === 404) return;
+            if (!response.ok) continue;
+            const progress = await response.json();
+            if (active() && progress.ok && progress.session_code === code && progress.print_job) {
+                state.sync.print_job = progress.print_job;
+                showPrintResult(notice, progress.print_job, true);
+            }
+        } catch {
+            // Keep the existing QR available while the status request is offline.
+        }
+    }
+}
+
+function showPrintResult(notice, job, complete) {
+    if (job?.status === 'printed') {
+        notice.textContent = `Đã mô phỏng in ${job.printed_copies ?? job.requested_copies} bản. Chưa kết nối máy in vật lý.`;
+    } else if (job?.status === 'failed' || job?.status === 'partial') {
+        notice.textContent = 'Ảnh chưa in đủ. Vui lòng báo nhân viên và cung cấp mã đơn để được hỗ trợ.';
+    } else if (complete) {
+        notice.textContent = job?.status === 'queued'
+            ? 'Lệnh in đang chờ. Vui lòng đưa mã đơn cho nhân viên để xử lý. Bạn vẫn có thể quét QR nhận ảnh.'
+            : 'Chưa nhận được kết quả in. Vui lòng đưa mã đơn cho nhân viên kiểm tra.';
+    } else {
+        notice.textContent = 'Ảnh sẽ được in mô phỏng sau khi lưu đủ bộ ảnh.';
     }
 }
 
@@ -1388,12 +1455,7 @@ function updateSyncStatusDom() {
         stageText.textContent = parts.join(' · ') + (state.syncError ? ` · Lỗi: ${state.syncError}` : '');
     }
 
-    if (printNotice) {
-        const pj = sync.print_job;
-        printNotice.textContent = pj
-            ? `${pj.note} (Trạng thái: ${pj.status} — chưa có kết nối máy in vật lý).`
-            : `Yêu cầu in ${state.copies} bản sẽ được xếp hàng đợi (chờ máy in vật lý, không giả lập in thành công).`;
-    }
+    if (printNotice) showPrintResult(printNotice, sync.print_job, complete);
 
     if (qrTarget && qrNote) {
         if (complete && sync.gallery_url) {
@@ -1445,14 +1507,12 @@ async function finishScreen() {
                         <div class="qr-box" id="download-qr"></div>
                         <p class="demo-label">Bản local: mở trang nhận ảnh trên cùng trình duyệt.</p>
                         <div class="payment-actions">
-                            <button id="download-strip" class="button button-primary" disabled>
-                                Tải ảnh PNG</button
-                            ><a class="button button-outline" href="gallery">Mở trang nhận ảnh</a>
+                            <a class="button button-primary" href="gallery" hidden>Mở trang nhận ảnh</a>
                         </div>
                     </div>
                 </div>
                 <div class="notice">
-                    Đã mô phỏng yêu cầu in ${state.copies} bản. Chưa kết nối máy in hoặc lưu ảnh lên
+                    Đã mô phỏng in ${state.copies} bản. Chưa kết nối máy in hoặc lưu ảnh lên
                     máy chủ.
                 </div>
                 <button id="new-session" class="button button-quiet" style="margin-top:15px">
@@ -1472,13 +1532,11 @@ async function finishScreen() {
             };
             try {
                 sessionStorage.setItem('photorain.gallery', JSON.stringify(result));
+                drawQr(content.querySelector('#download-qr'), new URL('gallery', location.href).href);
+                content.querySelector('a[href="gallery"]').hidden = false;
             } catch {
-                toast('Bộ nhớ trình duyệt đã đầy. Bạn vẫn có thể tải ảnh trực tiếp tại đây.');
+                toast('Không thể lưu bộ ảnh trên trình duyệt để mở trang nhận ảnh.');
             }
-            drawQr(content.querySelector('#download-qr'), new URL('gallery', location.href).href);
-            const button = content.querySelector('#download-strip');
-            button.disabled = false;
-            button.onclick = () => download(result.strip, 'photo-rain.png');
         } catch {
             toast('Chưa ghép được ảnh. Vui lòng thử lại.');
         }
@@ -1503,9 +1561,6 @@ async function finishScreen() {
                     <div class="qr-box" id="download-qr">Đang xử lý...</div>
                     <p id="qr-note" class="demo-label" style="margin-top:10px;"></p>
                     <div class="payment-actions" style="margin-top:12px;">
-                        <button id="download-strip" class="button button-outline" disabled>
-                            Xuất ảnh PNG cục bộ
-                        </button>
                         <button id="retry-sync-btn" class="button button-primary" type="button">
                             Thử đồng bộ lại
                         </button>
@@ -1515,7 +1570,7 @@ async function finishScreen() {
                     </div>
                 </div>
             </div>
-            <div class="notice" id="print-notice" style="margin-top:18px;"></div>
+            <div class="notice" id="print-notice" role="status" style="margin-top:18px;"></div>
             <button id="new-session" class="button button-primary" style="margin-top:16px" disabled>
                 Bắt đầu lượt chụp mới
             </button>
@@ -1544,12 +1599,6 @@ async function finishScreen() {
         } else {
             state.missingLocalData = true;
             state.syncError = 'Không còn ảnh nguồn trên máy chụp để dựng lại ảnh ghép.';
-        }
-
-        const dlBtn = content.querySelector('#download-strip');
-        if (state.finalPreviewUrl) {
-            dlBtn.disabled = false;
-            dlBtn.onclick = () => download(state.finalPreviewUrl, `${state.order?.order_code || 'photo-rain'}.png`);
         }
     } catch {
         state.syncError = 'Chưa ghép hoặc lưu tạm được ảnh thành phẩm.';
@@ -1614,6 +1663,7 @@ function resetKioskSession() {
         frame: defaultFrameId(),
         frameStage: 0,
         layout: 'standard',
+        printShots: [],
         template: 'stars',
         copies: defaultCopies(),
         paid: false,
@@ -1688,7 +1738,6 @@ async function resumeBackgroundRecoverySessions() {
                         session_code: code,
                         frame_color: meta.color || '#ffffff',
                         caption: meta.caption || '',
-                        queue_print: true,
                         recover_lost_qr: false,
                     }),
                 });
@@ -1730,6 +1779,7 @@ async function boot() {
         } catch {}
 
         state.layout = localMeta?.layout || 'standard';
+        state.printShots = localMeta?.printShots || [];
         state.template = localMeta?.template || 'classic';
         state.color = localMeta?.color || active.frame_color || '#ffffff';
         state.caption = localMeta?.caption || active.caption || 'a little moment, a lot of joy.';
@@ -1780,6 +1830,7 @@ async function boot() {
                         state.frame = order.frame_code || pendingFg.frame || defaultFrameId();
                         state.copies = Number(order.print_copies || pendingFg.copies || defaultCopies());
                         state.layout = pendingFg.layout || 'standard';
+                        state.printShots = pendingFg.printShots || [];
                         state.template = pendingFg.template || 'classic';
                         state.color = pendingFg.color || prog.frame_color || '#ffffff';
                         state.caption = pendingFg.caption || prog.caption || '';

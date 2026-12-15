@@ -36,6 +36,7 @@ final class AccessController
         $accounts = [];
         $sections = [];
         $workforce = $finance = [];
+        $shiftSlots = ShiftSchedule::SLOTS;
         $kiosks = [];
         $opsBooths = [];
         $opsDevices = [];
@@ -89,7 +90,7 @@ final class AccessController
             'upsert_booth_device', 'record_booth_inspection', 'claim_incident',
             'update_incident', 'resolve_incident', 'load_booth_supplies',
         ];
-        $opsStaffTechActions = ['open_incident', 'confirm_print_job', 'create_reprint_job'];
+        $opsStaffTechActions = ['open_incident', 'report_print_issue', 'create_reprint_job'];
         $stockMoveActions = ['record_stock_movement', 'upsert_accessory_unit'];
         $mediaManageActions = ['upsert_media_folder', 'upload_media_asset', 'update_media_asset'];
         $photoSupportActions = ['reissue_qr', 'mark_recovery_issue', 'verify_collection_storage'];
@@ -171,6 +172,7 @@ final class AccessController
                     || (in_array($action, ['schedule_shift','assign_salary_policy','prepare_payroll'], true)
                         && !in_array($role, ['owner','manager'], true))
                     || ($action === 'close_revenue' && !$canOps)
+                    || ($action === 'reconcile_revenue' && !in_array($role, ['owner','manager'], true))
                     || !$pageAllowed
                     || (in_array($action, $ownerOnlyActions, true) && (!$admin || $role !== 'owner'))
                     || (in_array($action, $managerAdminActions, true) && (!$admin || !in_array($role, ['owner', 'manager'], true)))
@@ -183,16 +185,27 @@ final class AccessController
                     throw new RuntimeException('Access denied');
                 }
 
+                if ($page === 'orders' && $_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['print_table'])) {
+                    try {
+                        $printJobs = self::printJobs($client, $token, $site);
+                        require __DIR__ . '/../views/partials/print-table.php';
+                    } catch (Throwable $ignored) {
+                        http_response_code(503);
+                    }
+                    return true;
+                }
+
                 // Perform POST action wrapped cleanly so domain exceptions report gracefully without wiping GET data.
                 try {
                     $workActions = [
                         'save_staff_profile' => ['employee','code','full_name'],
-                        'schedule_shift' => ['employee','starts','ends'],
+                        'schedule_shift' => ['employee','work_date','shift_slot'],
                         'clock_shift' => ['shift','leaving'],
                         'assign_salary_policy' => ['employee','effective','base','hourly','criterion','bonus'],
                         'prepare_payroll' => ['employee','first_day','last_day','kpi_met'],
                         'review_payroll' => ['entry','approve','note'],
-                        'close_revenue' => ['starts','ends','declared','reason'],
+                        'close_revenue' => ['starts','ends','reason'],
+                        'reconcile_revenue' => ['closure','vnpay_total','reason'],
                     ];
                     if (isset($workActions[$action])) {
                         $params = ['site'=>$site];
@@ -201,13 +214,27 @@ final class AccessController
                             if (!is_string($value)) throw new InvalidArgumentException('Giá trị không hợp lệ.');
                             if (in_array($field, ['starts','ends'], true)) {
                                 $value = self::localTimestamp($value);
+                            } elseif ($field === 'vnpay_total') {
+                                $value = filter_var($value, FILTER_VALIDATE_INT, ['options'=>['min_range'=>0]]);
+                                if ($value === false) throw new InvalidArgumentException('Số tiền trên báo cáo VNPay phải là số nguyên không âm.');
+                            } elseif ($field === 'reason') {
+                                $value = trim($value);
                             } elseif (in_array($field, ['leaving','kpi_met','approve'], true)) {
                                 $value = $value === '1';
                             }
                             $params[$field] = $value;
                         }
+                        if ($action === 'schedule_shift') {
+                            $params += ShiftSchedule::times($params['work_date'], $params['shift_slot']);
+                            unset($params['work_date'], $params['shift_slot']);
+                        }
                         $client->rpc($action, $token, $params);
-                        $message = 'Đã ghi nhận.';
+                        $message = match ($action) {
+                            'schedule_shift' => 'Đã phân ca cho nhân viên.',
+                            'close_revenue' => 'Đã chốt ca theo các giao dịch thanh toán thành công.',
+                            'reconcile_revenue' => 'Đã lưu kết quả đối soát VNPay.',
+                            default => 'Đã ghi nhận.',
+                        };
                     }
                     // --- Phase 2 owner actions ---
                     if ($action === 'account') {
@@ -229,7 +256,7 @@ final class AccessController
                             'employee_email' => (string) ($_POST['email'] ?? ''),
                             'enabled' => (($_POST['enabled'] ?? '0') === '1'),
                         ]);
-                        $message = 'Đã cập nhật quyền hỗ trợ ảnh khách (UC03).';
+                        $message = 'Đã cập nhật quyền hỗ trợ ảnh khách.';
                     }
 
                     // --- Phase 3 management actions ---
@@ -433,7 +460,7 @@ final class AccessController
                             'p_summary' => (string) ($_POST['summary'] ?? ''),
                             'p_pause_booth' => isset($_POST['pause_booth']),
                         ]);
-                        $message = 'Đã mở phiếu báo sự cố thiết bị (UC04).';
+                        $message = 'Đã mở phiếu báo sự cố thiết bị.';
                     }
                     if ($action === 'claim_incident') {
                         $client->rpc('claim_booth_incident', $token, [
@@ -546,25 +573,34 @@ final class AccessController
                         ]);
                         $message = 'Đã cập nhật đơn vị phụ kiện.';
                     }
-                    if ($action === 'confirm_print_job') {
-                        $client->rpc('confirm_print_job_result', $token, [
+                    if ($action === 'report_print_issue') {
+                        $printed = filter_var($_POST['printed_copies'] ?? null, FILTER_VALIDATE_INT);
+                        $wasted = filter_var($_POST['wasted_copies'] ?? null, FILTER_VALIDATE_INT);
+                        if ($printed === false || $wasted === false) {
+                            throw new InvalidArgumentException('Nhập số bản đạt và số tờ hỏng bằng số nguyên.');
+                        }
+                        $client->rpc('report_print_issue', $token, [
                             'site' => $site,
                             'p_print_job_id' => (string) ($_POST['print_job_id'] ?? ''),
-                            'p_status' => (string) ($_POST['status'] ?? 'printed'),
-                            'p_printed_copies' => (int) ($_POST['printed_copies'] ?? 0),
-                            'p_wasted_copies' => (int) ($_POST['wasted_copies'] ?? 0),
+                            'p_printed_copies' => $printed,
+                            'p_wasted_copies' => $wasted,
                             'p_error_description' => (string) ($_POST['error_description'] ?? ''),
                         ]);
-                        $message = 'Đã xác nhận kết quả in thực tế và đồng bộ giấy in trong máy.';
+                        $message = 'Đã ghi nhận lỗi in và cập nhật vật tư theo số bản đã dùng.';
                     }
                     if ($action === 'create_reprint_job') {
-                        $client->rpc('create_reprint_job', $token, [
+                        $reprint = $client->rpc('request_reprint', $token, [
+                            'p_request_key' => (string) ($_POST['request_key'] ?? ''),
                             'site' => $site,
                             'p_session_id' => (string) ($_POST['session_id'] ?? ''),
                             'p_copies' => (int) ($_POST['copies'] ?? 1),
                             'p_note' => (string) ($_POST['note'] ?? ''),
                         ]);
-                        $message = 'Đã tạo lệnh in lại bổ sung.';
+                        if (($reprint['status'] ?? '') === 'printed') {
+                            $message = 'Đã mô phỏng in lại ' . (int) $reprint['printed_copies'] . ' bản.';
+                        } else {
+                            $errorMessage = $message = 'In lại thất bại. Kiểm tra máy và vật tư trước khi thử lại.';
+                        }
                     }
 
                     // --- Phase 5 Media Library actions ---
@@ -728,7 +764,7 @@ final class AccessController
 
                 // Phase 2 compatibility / Phase 6 shift preview.
                 try {
-                    $sections['Ca làm (Phase 6)'] = array_column($client->select('staff_shifts', [
+                    $sections['Ca làm'] = array_column($client->select('staff_shifts', [
                         'select' => 'starts_at',
                         'branch_id' => 'eq.' . $site,
                         'order' => 'starts_at.desc',
@@ -848,10 +884,7 @@ final class AccessController
                 }
                 if ($canOps && $page === 'orders') {
                     try {
-                        $printJobs = $client->rpc('list_branch_print_jobs', $token, [
-                            'site' => $site,
-                            'p_status' => ($ps = trim((string) ($_GET['pstatus'] ?? ''))) !== '' ? $ps : null,
-                        ]);
+                        $printJobs = self::printJobs($client, $token, $site);
                     } catch (Throwable $ignored) {
                         $printJobs = [];
                     }
@@ -954,6 +987,14 @@ final class AccessController
         return $date->format(DATE_ATOM);
     }
 
+    private static function printJobs(SupabaseClient $client, string $token, string $site): array
+    {
+        return $client->rpc('list_branch_print_jobs', $token, [
+            'site' => $site,
+            'p_status' => ($ps = trim((string) ($_GET['pstatus'] ?? ''))) !== '' ? $ps : null,
+        ]);
+    }
+
     private static function friendlyError(Throwable $error): string
     {
         if ($error instanceof InvalidArgumentException) {
@@ -973,9 +1014,12 @@ final class AccessController
             'Payroll overlap or frozen'=>'Kỳ lương bị trùng hoặc đã gửi duyệt.',
             'Split period'=>'Hãy tách kỳ tại ngày thay đổi chính sách.',
             'Return reason required'=>'Nhập lý do trả lại bảng lương.',
-            'Discrepancy reason required'=>'Nhập giải trình khi thực thu khác số hệ thống.',
+            'Payment issue reason required'=>'Ca có giao dịch bất thường. Kiểm tra danh sách và nhập giải trình trước khi chốt.',
+            'Discrepancy reason required'=>'Cần giải trình khi tổng tiền trên VNPay khác doanh thu đã chốt.',
+            'Shift not assigned'=>'Hãy chọn đúng thời gian ca được phân công.',
+            'Already reconciled'=>'Ca này đã được đối soát.',
             'Closing overlap'=>'Khoảng thời gian đã giao với một ca được chốt.',
-            'Invalid closing interval'=>'Kiểm tra thời gian kết thúc ca và số tiền thực thu.',
+            'Invalid closing interval'=>'Chỉ có thể chốt ca đã kết thúc.',
         ] as $code=>$hint) {
             if (str_contains($msg,$code)) return $hint;
         }
@@ -997,17 +1041,14 @@ final class AccessController
         if (str_contains($msg, 'must be claimed')) {
             return 'Cần tiếp nhận phiếu sự cố trước khi cập nhật hoặc đóng phiếu.';
         }
-        if (str_contains($msg, 'Printed copies cannot exceed')) {
-            return 'Số bản in thành công không thể vượt số bản đã yêu cầu.';
+        if (str_contains($msg, 'invalid_print_issue')) {
+            return 'Cần ghi lý do. Số bản đạt phải ít hơn số yêu cầu và tổng số bản đạt, hỏng không được vượt số yêu cầu.';
         }
-        if (str_contains($msg, 'use partial or failed')) {
-            return 'Không thể xác nhận Đã in xong khi số bản đạt ít hơn số bản yêu cầu (hãy chọn In thiếu hoặc Lỗi in).';
+        if (str_contains($msg, 'print_issue_locked')) {
+            return 'Lệnh in đã được xử lý. Vui lòng kiểm tra lại lịch sử.';
         }
-        if (str_contains($msg, 'Partial print confirmation') || str_contains($msg, 'Failed print confirmation')) {
-            return 'Xác nhận In thiếu hoặc Lỗi in cần đúng số bản và mô tả lý do cụ thể.';
-        }
-        if (str_contains($msg, 'print_job_already_confirmed')) {
-            return 'Lệnh in này đã được xác nhận kết quả trước đó, không thể sửa đè hoặc trừ giấy lại.';
+        if (str_contains($msg, 'invalid_reprint')) {
+            return 'Cần chọn từ 1 đến 8 bản và ghi lý do in lại. Tải lại trang nếu yêu cầu đã được sử dụng.';
         }
         if (str_contains($msg, 'Valid stored final photo is required')) {
             return 'Chỉ có thể tạo lệnh in lại cho lượt chụp đã thanh toán có ảnh thành phẩm hợp lệ trên Storage.';

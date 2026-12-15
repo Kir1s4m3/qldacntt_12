@@ -58,6 +58,20 @@ Các bài kiểm thử dùng PGlite tuần tự và PHP HTTP với Supabase gi�
 
 ## 4. Thay đổi nghiệp vụ & CSDL cần cập nhật vào PTTKHT và QLDA cuối kỳ
 
+### Phân ca cố định
+
+Ứng dụng chính và bản demo dùng chung hai khung giờ theo Hình 32 của PTTKHT, ca sáng 08:00–14:00 và ca chiều 14:00–22:00. Máy chủ PHP xác định hai mốc giờ theo ngày và mã ca. Không sửa lịch cũ, cấu trúc bảng hay hàm PostgreSQL. Đã kiểm tra trên Edge với dịch vụ giả lập và PGlite, gồm ca trùng, ca liền nhau, chấm công, lương và đối soát.
+
+| Vị trí trong PTTKHT | Nội dung đề nghị cập nhật |
+| --- | --- |
+| 2.1.11, Bảng 13, HĐ3–HĐ4 | Chọn nhân viên, ngày làm và ca cố định. Nếu trùng lịch tại một trong hai cơ sở, chọn lại ngày hoặc ca. |
+| 2.2.11, Hình 11 | Đổi bước đầu của quản lý thành “Chọn nhân viên, ngày làm và ca cố định”. |
+| 2.3.5, Bảng 18 | Thay nhập hai mốc giờ bằng chọn ngày và ca. Hệ thống xác định giờ theo ca, từ chối ngày hoặc mã ca không hợp lệ và kiểm tra trùng lịch. |
+
+Hình 32 đã minh họa đúng hai khung giờ. Bảng 56 vẫn lưu `starts_at` và `ends_at`. QLDA mục 2.5.2 và 5.1.1 vẫn bao quát chức năng chia ca. Hai tệp Word gốc được giữ nguyên.
+
+### Các thay đổi trước đó
+
 Không sửa trực tiếp hai tệp DOCX trong Phase 4; bổ sung các điểm cần cập nhật vào tài liệu cuối kỳ:
 
 1. **Định danh Kiosk (`kiosk_tokens` + cookie `HttpOnly`):** Thay cho việc chọn phòng trực tiếp trên giao diện khách, mỗi máy chụp được Owner/Manager cấp mã kích hoạt một lần lưu dạng SHA-256 hash trong `kiosk_tokens` và gắn cookie `HttpOnly` trên trình duyệt Kiosk; máy bảo trì/tạm khóa hoặc đang có lượt `granted`/`capturing` bị từ chối tạo đơn.
@@ -130,3 +144,77 @@ Không sửa trực tiếp hai tệp DOCX trong Phase 4; bổ sung các điểm 
 - Đối chiếu [ảnh máy thực tế](Frame.png), bổ sung ba màn trong bước Khung ảnh gồm chọn kích thước, bố cục và mẫu. Giá lấy từ gói tại cơ sở. Mẫu đánh số thể hiện các vị trí dùng lại cùng ảnh khi số ô lớn hơn số lần chụp.
 - Bản xem trước và PNG dùng chung cách ghép ảnh. Kiosk lưu bố cục và mẫu trong IndexedDB theo lượt để phục hồi sau khi tải lại.
 - Đã chạy kiểm thử trình duyệt cho bản demo và kiosk dùng dịch vụ giả lập, gồm quay lại chọn khung, khôi phục giữa lượt chụp và xuất ảnh ngang.
+
+## Kiosk · Kích thước, mẫu trắng và giá khung
+
+- Luồng theo Frame.png gồm “Chọn khung” → “Chọn 1 khung” → “Chọn 1 frame”. Chạm kích thước để mở ngay hai mẫu trắng viền mảnh. Giá theo khung hiển thị dưới hai tiêu đề sau.
+- Khung nhỏ 80.000 ₫ có 2×1 và 3×1. Khách chọn 2 hoặc 3 ảnh trong 4 ảnh đã chụp ở bước trang trí. Khung lớn 100.000 ₫ có 2×2 và 3×3. Mẫu 3×3 lặp lại 4 ảnh theo số trên mẫu.
+- Cập nhật giá demo. Với cơ sở dữ liệu đã triển khai, chạy database/migrations/008_frame_prices.sql sau các migration trước để đổi bảng giá hiện hành, giữ lịch sử giá và số tiền đơn cũ.
+- Đã kiểm tra tỷ lệ mẫu ở chiều rộng 390 và 1280 px, luồng thanh toán giả lập, chọn ảnh in, khôi phục phiên, xuất ảnh và chạy migration hai lần trên PGlite. Chưa áp dụng vào dịch vụ thật.
+
+## Cài đặt Supabase bằng một tệp
+
+- Tạo database/install.sql bằng scripts/build-install.php từ schema, RLS, seed và migration 001–008. Cài mới trong một giao dịch, chặn chạy lại nếu đã có bảng public.branches. Giữ các migration riêng để nâng cấp theo PLAN.md.
+- Đã chạy tệp gộp trên PGlite với Auth và Storage mô phỏng, kiểm tra bảng nhân sự, đối soát, giá hai gói và chặn cài lại. Chưa chạy trên Supabase thật.
+
+## Kiosk · Xác nhận kích thước và khung ngang 5 ảnh
+
+- Chạm khung chỉ đánh dấu lựa chọn. Nhấn “Tiếp tục” để xem hai mẫu trắng. Khung lớn → 2×2 → “1 ảnh lớn + 4 ảnh nhỏ” dùng ảnh đầu bên trái và bốn ảnh tiếp theo bên phải.
+- Migration 009 và database/install.sql cập nhật gói GRID_4 lên 5 lần chụp cho đơn mới. Giá giữ nguyên 100.000 ₫. Mẫu 2×2 dọc chọn 4 trong 5 ảnh, mẫu 3×3 lặp lại ảnh theo số trên ô.
+- Kiểm thử Edge giả lập hai kích thước, vị trí 5 ô và quy trình chụp. PGlite xác nhận đơn khung lớn có 6 tệp gồm 5 ảnh lẻ và ảnh ghép, cài đặt mới bằng một tệp thành công. Chưa cập nhật Supabase thật.
+
+- Màn “Chọn 1 frame” ẩn tên dưới mẫu, giữ hướng dẫn số ảnh, giá khung và nhãn cho trình đọc màn hình. Khung lớn 3×3 chỉ còn hai mẫu dọc. Mẫu ngang 1 lớn + 4 nhỏ vẫn có ở 2×2. Đã kiểm tra chuyển mẫu và quay lại trên Edge với dịch vụ giả lập.
+
+## Phase 5 · Phòng & máy chụp
+
+- Căn nút Lọc máy và Lọc thiết bị với các ô cùng hàng. Kiểm thử Edge xác nhận các ô và nút cao bằng nhau, thẳng hàng ở 1440 px và xếp dọc cùng chiều rộng ở 390 px.
+
+## Phase 5 · Lệnh in ảnh
+
+- Căn phải nút xác nhận và in lại, rút gọn tiêu đề cột. Ô số tờ đạt và hỏng bo oval, nền xanh lá và đỏ nhạt. Chọn trạng thái cạnh nút xác nhận ở dòng chưa đối chiếu. Giữ nguyên xử lý lệnh in và vật tư.
+- Kiểm tra bảng in với dữ liệu mô phỏng tại 1440, 1024 và 390 px trên Edge, không gửi lệnh in thật.
+
+## Phase 5 · Mô phỏng in tự động và xử lý ngoại lệ
+
+- Migration 010 thay bước xác nhận từng lệnh. Đơn đã thanh toán và lưu đủ ảnh được mô phỏng in tự động khi hoàn tất lượt. Máy lỗi hoặc thiếu vật tư không chặn cấp QR. Giữ nguyên lịch sử cũ khi nâng cấp.
+- Trang đơn hàng hiển thị lịch sử in, nút Báo lỗi và In lại. Các biểu mẫu chỉ mở khi cần. Báo lỗi lưu người báo và lý do, hoàn định mức cho bản chưa in, vẫn tính tờ hỏng. In lại có mã chống gửi trùng.
+- Đã thử PGlite, cài mới bằng database/install.sql, Edge giả lập thanh toán, phục hồi QR, báo lỗi và in lại ở giao diện quản lý. Không chạy migration trên Supabase thật. Chưa tích hợp máy in vật lý.
+
+## Nhận ảnh và tra cứu
+
+- Bỏ nút tải PNG cục bộ ở màn QR kiosk, giữ tải ảnh trong Gallery. Căn lại bộ lọc Tra cứu ảnh khách, bo tròn ô chọn dùng chung và danh sách mở trên trình duyệt hỗ trợ base-select.
+- Kiểm thử Edge với dữ liệu giả lập cho kiosk, QR, Gallery và quản lý. Kiểm tra bộ lọc ở 390, 1024 và 1440 px.
+
+- Phase 7 · Đổi nhãn nhập thực thu thành “Thực thu trong ca”, bỏ ký hiệu tiền tệ trên nhãn.
+
+## Phase 7 · Chốt ca tự động tính doanh thu và đối soát VNPay
+
+- Migration 011 giữ số khai báo cũ, bỏ nhập thực thu khi chốt, tổng hợp các giao dịch đã thanh toán và kiểm tra lịch phân công của nhân viên. Khi có cảnh báo chưa xử lý, hiển thị chi tiết và yêu cầu giải trình.
+- Quản lý và chủ cơ sở nhập tổng tiền từ báo cáo VNPay của ca đã chốt. Chỉ yêu cầu lý do nếu số tiền lệch. Kết quả lưu riêng cùng người đối soát và thời điểm, không ghi đè doanh thu đã chốt.
+- Đã kiểm tra PGlite gồm nâng cấp dữ liệu cũ, phân quyền, chốt và đối soát trùng, cài mới bằng install.sql. Đã kiểm tra HTTP và Edge với dịch vụ giả lập. Chưa áp dụng trên Supabase thật.
+
+## Theo dõi trạng thái in
+
+- Đã bỏ thao tác chạy thủ công lệnh đang chờ và loại migration 012 khỏi bản cài mới. Có tệp gỡ hàm riêng cho cơ sở dữ liệu đã áp dụng 012. Chưa thay đổi Supabase thật.
+- Giữ in tự động, báo lỗi và in lại. Kiosk đọc lại trạng thái mỗi 5 giây khi có lệnh chờ, giữ nguyên QR. Lịch sử in cập nhật mỗi 10 giây.
+
+## Giao diện quản lý và thư viện ảnh cục bộ
+
+- Đã bỏ khối tình trạng kết nối trên trang Tổng quan và nhãn đối chiếu tài liệu trong giao diện, thông báo và chân trang. Giữ số liệu vận hành và ca làm. Đã kiểm tra 11 trang quản lý và các thao tác quản trị bằng Edge với dữ liệu giả lập.
+
+- Căn hàng ô nhập, bộ lọc và nút thao tác. Điều chỉnh thanh chọn cơ sở, cuộn menu khi màn hình thấp và chuyển biểu mẫu sang một cột khi thiếu chiều ngang.
+- Màn hình hoàn tất lượt chụp không có nút xuất PNG cục bộ. Trang nhận ảnh vẫn cho tải ảnh ghép và từng ảnh riêng. Kiosk và thư viện tải phiên bản JavaScript theo thời điểm sửa tệp.
+- Cân lại thẻ Tổng quan, bộ lọc và thẻ phòng chụp, hai bảng kho và biểu mẫu lương. Bo tròn ô chọn và danh sách mở trên trình duyệt hỗ trợ giao diện chọn tùy chỉnh.
+- Theo 5 ảnh chụp ngày 15/12, đã bo viền phần kiểm tra máy, thêm khoảng đệm cho biểu mẫu thiết bị và danh mục kho. Nút gửi phiếu và lưu phân quyền đứng trước ô tích. Màn hình hẹp xếp nút trên ô tích. URL CSS có phiên bản theo thời điểm sửa tệp để hạn chế dùng lại kiểu hiển thị cũ.
+- Đã kiểm tra trên Edge với dữ liệu giả lập. Lệnh `node tests/phase5-browser.cjs --layout` kiểm tra 11 trang quản lý ở 1920, 1440, 1280, 1024, 768 và 390 px, gồm vị trí nút, khoảng trống bên phải và độ bo góc ô chọn. Các bài kiểm thử trình duyệt Phase 4 và Phase 5 kiểm tra thư viện ảnh và thao tác quản trị.
+
+## Phase 8 · Đồng bộ tài liệu QLDA theo chuẩn PTTKHT (15/12/2026)
+
+- Đã rà soát đối chiếu với `docs/PLAN.md` và cập nhật `docs/QLDA (đã chỉnh theo PTTKHT).docx` lấy `docs/PTTKHT_Nhom12.docx` làm chuẩn (giữ nguyên `docs/PTTKHT_Nhom12.docx` và giữ nguyên sơ đồ tổ chức Hình 9 theo yêu cầu).
+- Xử lý đồng bộ toàn bộ các điểm nhận xét (mục 2–9): tách rõ quyền `photo_support` của nhân viên trực ca khỏi kho tư liệu truyền thông của Media (`frame`, phông nền, sticker; đổi đầu việc `4.3.3` và hạng mục chi phí tương ứng); chuẩn hóa quyền khóa tài khoản thuộc Chủ cửa hàng và thiết lập chính sách lương trên hệ thống thuộc Quản lý (Chủ cửa hàng duyệt bảng lương); loại bỏ cấp lượt chụp thủ công và mốc "3 lần lỗi", đồng bộ luồng IPN và đối soát chốt ca QR (`R08`); làm rõ ngày phỏng vấn `05/09/2026` (nhóm phỏng vấn Uyên, Ngọc, Châu) với kế hoạch tổng hợp/xác nhận yêu cầu `2.1.1` ngày `10–13/10/2026`; bổ sung truy vết `R14–R17`, chỉnh `2.3.2` thành *Xây dựng kịch bản Use Case* và cập nhật phạm vi giao diện Chương 3; hợp nhất nhóm WBS `4.6` vào `4.5` thành 5 nhánh `4.1–4.5` khớp 5 module (`61` đầu việc lá, `77.5` ngày công); chuẩn hóa vai trò *nhân viên trực ca* và tên đề tài.
+- Vẽ lại sơ đồ WBS (`image8.png`) theo cấu trúc 5 nhánh `4.1–4.5`, cập nhật nhãn trên ảnh PDM/Gantt (`image9.png`–`image15.png`), chuẩn hóa đánh số `Hình 5` và bật `updateFields` trong `word/settings.xml`.
+
+## Phase 8 · Đóng gói SQL cho người thử nghiệm (15/12/2026)
+
+- Tạo lại `database/install.sql` từ schema, RLS, seed và migration 001–011. Sau khi cài, truy vấn trả về DEMO và K02. README hướng dẫn tải tệp từ GitHub, chạy trên Supabase mới và cấp quyền owner cho UID thử nghiệm.
+- Đã kiểm tra tạo lại tệp cho cùng SHA-256, chạy `node tests/phase5-db.cjs --install` trên PGlite, kiểm tra kết quả mẫu, câu SQL cấp quyền trong README và chặn cài lặp. Chưa chạy trên Supabase thật.

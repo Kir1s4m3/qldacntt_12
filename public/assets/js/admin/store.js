@@ -35,6 +35,7 @@ data.staffUiVersion = 1;
 
 export const store = {
     page: initial.page,
+    shiftSlots: initial.shiftSlots,
     data,
     branch: sessionStorage.getItem('photorain.branch') || 'all',
     query: '',

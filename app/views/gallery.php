@@ -40,7 +40,7 @@ require __DIR__ . '/partials/head.php';
 </footer>
 <div id="toast" class="toast" role="status" hidden></div>
 <script id="gallery-data" type="application/json"><?= json_data($galleryData ?? ['mode' => 'demo']) ?></script>
-<script type="module" src="assets/js/gallery.js"></script>
+<script type="module" src="assets/js/gallery.js?v=<?= filemtime(__DIR__ . '/../../public/assets/js/gallery.js') ?>"></script>
 <?php if (!$isAuthGallery): ?>
     <?php require __DIR__ . '/partials/interface-switcher.php'; ?>
 <?php endif ?>

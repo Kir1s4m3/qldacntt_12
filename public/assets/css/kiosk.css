@@ -202,30 +202,114 @@
 .site-footer a {
     text-decoration: none;
 }
-.frame-options {
+.frame-heading {
+    text-align: center;
+    margin: 0 auto clamp(20px, 4vh, 40px);
+}
+.frame-heading h1 {
+    display: inline-block;
+    background: var(--ink);
+    color: white;
+    font-size: clamp(1.25rem, 2vw, 1.75rem);
+    padding: 9px clamp(32px, 6vw, 84px);
+    border-radius: 10px;
+    margin: 0;
+}
+.frame-heading p {
     display: flex;
-    flex-wrap: wrap;
+    align-items: center;
     justify-content: center;
-    gap: clamp(12px, 3vw, 32px);
+    gap: 6px;
+    text-transform: uppercase;
+    font-size: clamp(.75rem, 1.25vw, .95rem);
+    letter-spacing: .04em;
+    margin: 12px 0 0;
+}
+.frame-heading p::before, .frame-heading p::after {
+    content: '';
+    flex: 1;
+    max-width: 280px;
+    border-top: 1px solid var(--line);
+}
+.frame-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: clamp(8px, 3vw, 36px);
+    max-width: 660px;
+    margin: auto;
+}
+.frame-template:has(> :nth-child(3)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-width: 980px;
 }
 .frame-choice {
-    width: clamp(150px, 23vw, 260px);
-    padding: 26px 16px 18px;
+    padding: 24px 8px 18px;
     text-align: center;
 }
-.frame-choice canvas {
-    display: block;
-    width: 100%;
-    height: clamp(140px, 22vw, 230px);
-    object-fit: contain;
+.frame-choice:not(.selected) .choice-check {
+    display: none;
+}
+.frame-choice.selected .choice-check {
+    background: var(--brand);
+    color: white;
+    top: 8px;
+    right: 8px;
+}
+.frame-paper {
+    height: clamp(160px, 31vh, 310px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
     margin-bottom: 16px;
 }
-.frame-choice strong, .frame-choice small {
+.frame-template .frame-paper {
+    margin-bottom: 0;
+}
+.frame-paper canvas {
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: clamp(160px, 31vh, 310px);
+    box-shadow: 0 4px 12px #32212c14;
+}
+.frame-choice strong {
     display: block;
 }
-.frame-choice small {
-    margin-top: 5px;
-    color: var(--muted);
+.frame-choice small, .frame-layout strong {
+    display: inline-block;
+    background: var(--ink);
+    color: white;
+    border-radius: 24px;
+    padding: 4px 18px;
+    margin-top: 6px;
+    font-weight: 600;
+}
+.frame-layout strong {
+    padding: 6px;
+    min-width: 34px;
+}
+.print-shots {
+    display: flex;
+    gap: 8px;
+    margin: 8px 0 16px;
+}
+.print-shots button {
+    flex: 1;
+    min-width: 0;
+    padding: 2px;
+    border: 2px solid transparent;
+    background: white;
+    border-radius: 8px;
+}
+.print-shots [aria-pressed=true] {
+    border-color: var(--brand);
+}
+.print-shots img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 4px;
 }
 .template-pager {
     display: flex;
@@ -264,10 +348,6 @@
     background-image: radial-gradient(#d0c1c7 0.8px, transparent 0.8px);
     background-size: 14px 14px;
 }
-    .frame-choice {
-        width: min(44%, 200px);
-        padding: 16px 10px;
-    }
 .copy-controls {
     display: flex;
     align-items: center;
@@ -471,6 +551,9 @@
     gap: 10px;
     margin-top: 25px;
 }
+.gallery-thumbnails:has(> :nth-child(5)) {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
 .gallery-thumbnails img {
     width: 100%;
     aspect-ratio: 1;
@@ -618,24 +701,18 @@
     .step-heading p {
         font-size: 0.85rem;
     }
-    .frame-options {
-        gap: 12px;
-    }
     .frame-choice {
-        padding: 16px 8px;
-        width: 50%;
+        padding: 36px 5px 12px;
+        font-size: .82rem;
     }
-    .frame-choice .frame-preview {
-        width: 78px;
+    .frame-choice small {
+        padding: 4px 10px;
     }
-    .frame-choice .frame-preview.grid {
-        width: 125px;
+    .frame-template:has(> :nth-child(3)) .frame-paper {
+        height: 37vw;
     }
-    .frame-choice .frame-preview.grid img {
-        height: 65px;
-    }
-    .frame-choice .frame-preview img {
-        height: 30px;
+    .frame-template:has(> :nth-child(3)) canvas {
+        max-height: 37vw;
     }
     .split-step {
         grid-template-columns: 1fr;

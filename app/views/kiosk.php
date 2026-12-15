@@ -65,7 +65,7 @@ require __DIR__ . '/partials/head.php';
 <!-- Truyền cấu hình PHP sang JS qua JSON đã escape, không ghép mã JavaScript. -->
 <script id="app-config" type="application/json"><?= json_data($kioskSettings) ?></script>
 <script src="assets/vendor/qrcode.js" defer></script>
-<script type="module" src="assets/js/kiosk.js"></script>
+<script type="module" src="assets/js/kiosk.js?v=<?= filemtime(__DIR__ . '/../../public/assets/js/kiosk.js') ?>"></script>
 <?php if (!$isAuthMode): ?>
     <?php require __DIR__ . '/partials/interface-switcher.php'; ?>
 <?php endif ?>

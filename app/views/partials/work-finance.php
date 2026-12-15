@@ -22,8 +22,15 @@ $employeeField = static function () use ($employees): void { ?>
 <li><?= e($time($a['recorded_at']).' · '.$a['email'].' · '.$roles[$a['role']].' · '.($a['active']?'Có hiệu lực':'Ngừng hiệu lực')) ?></li><?php endforeach ?></ul></details></section>
 <section class="panel"><h2>Lịch làm và chấm công</h2>
 <?php if ($supervisor): ?><form method="post"><?php $hidden('schedule_shift'); $employeeField(); ?>
-<label class="field">Bắt đầu <input required type="datetime-local" name="starts"></label>
-<label class="field">Kết thúc <input required type="datetime-local" name="ends"></label>
+<label class="field">Ngày làm <input required type="date" name="work_date"></label>
+<label class="field">Ca làm
+    <select required name="shift_slot">
+        <option value="">Chọn ca làm</option>
+        <?php foreach ($shiftSlots as $key => $slot): ?>
+            <option value="<?= e($key) ?>"><?= e($slot['label'].' · '.$slot['start'].' – '.$slot['end']) ?></option>
+        <?php endforeach ?>
+    </select>
+</label>
 <button class="button button-primary">Phân ca</button></form><?php endif ?>
 <div class="table-scroll"><table><thead><tr><th>Nhân viên</th><th>Bắt đầu</th><th>Kết thúc</th><th>Giờ vào</th><th>Giờ ra</th><th>Chấm công</th></tr></thead><tbody>
 <?php foreach ($workforce['shifts'] ?? [] as $s): ?>
@@ -49,20 +56,5 @@ $employeeField = static function () use ($employees): void { ?>
 <button class="button" name="approve" value="1">Duyệt</button><button class="button" name="approve" value="0">Trả lại</button></form><?php endif ?></td></tr><?php endforeach ?>
 </tbody></table></div></section>
 <?php elseif ($page === 'finance'): ?>
-<section class="panel"><h2>Đối soát doanh thu</h2><form method="get"><input type="hidden" name="page" value="finance"><input type="hidden" name="branch" value="<?= e($site) ?>">
-<label class="field">Từ <input type="datetime-local" required name="starts" value="<?= e($from ?? '') ?>"></label>
-<label class="field">Đến <input type="datetime-local" required name="ends" value="<?= e($until ?? '') ?>"></label>
-<button class="button">Xem báo cáo</button></form>
-<?php if ($finance): ?><p><?= e($finance['count'].' giao dịch đã thanh toán · '.$money($finance['total']).' · '.$finance['anomalies'].' bất thường chưa xử lý') ?></p>
-<ul><?php foreach ($finance['booths'] ?? [] as $b): ?><li><?= e($b['booth'].' · '.$b['count'].' giao dịch · '.$money($b['total'])) ?></li><?php endforeach ?></ul>
-<h3>Giao dịch gần nhất trong kỳ (tối đa 100)</h3>
-<div class="table-scroll"><table><thead><tr><th>Mã giao dịch</th><th>Máy</th><th>Thời điểm trả tiền</th><th>Số tiền</th></tr></thead><tbody>
-<?php foreach ($finance['transactions'] ?? [] as $t): ?><tr><td><?= e($t['merchant_reference']) ?></td><td><?= e($t['booth']) ?></td><td><?= e($time($t['paid_at'])) ?></td><td><?= e($money($t['amount_vnd'])) ?></td></tr><?php endforeach ?></tbody></table></div>
-<h3>Chốt khoảng thời gian đang xem</h3><form method="post"><?php $hidden('close_revenue'); ?>
-<input type="hidden" name="starts" value="<?= e($from) ?>"><input type="hidden" name="ends" value="<?= e($until) ?>">
-<label class="field">Thực thu đã đối chiếu (₫)<input type="number" required min="0" name="declared"></label>
-<label class="field">Giải trình chênh lệch<input name="reason"></label><button class="button button-primary">Xác nhận chốt ca</button></form>
-<h3>Các ca đã chốt trong khoảng đã chọn</h3><ul><?php foreach ($finance['closures'] ?? [] as $c): ?>
-<li><?= e($time($c['starts_at']).' – '.$time($c['ends_at']).' · Hệ thống '.$money($c['paid_total_vnd']).' · Thực thu '.($c['declared_vnd']===null?'—':$money($c['declared_vnd'])).' · '.($c['note'] ?? '')) ?>
-<?php if ($c['declared_vnd'] !== null && $c['unrecorded_vnd']): ?> · Khoản thu ghi nhận sau chốt <?= e($money($c['unrecorded_vnd'])) ?><?php endif ?></li><?php endforeach ?></ul>
-<?php endif ?></section><?php endif ?>
+    <?php require __DIR__ . '/finance.php'; ?>
+<?php endif ?>

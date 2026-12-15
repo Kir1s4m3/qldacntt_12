@@ -6,12 +6,11 @@
     <meta name="theme-color" content="#8d2036">
     <title><?= e($title) ?> · <?= e($config['name']) ?></title>
     <link rel="icon" href="assets/images/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="assets/css/base.css">
-    <link rel="stylesheet" href="assets/css/<?= e($stylesheet) ?>.css">
-    <link rel="stylesheet" href="assets/css/interactions.css">
-    <link rel="stylesheet" href="assets/css/interface-switcher.css">
-    <?php foreach ($extraStylesheets ?? [] as $extra): ?>
-        <link rel="stylesheet" href="assets/css/<?= e($extra) ?>.css">
+    <?php foreach (['base', $stylesheet, 'interactions', 'interface-switcher', ...($extraStylesheets ?? [])] as $sheet):
+        $cssPath = 'assets/css/' . $sheet . '.css';
+        $cssVersion = filemtime(__DIR__ . '/../../../public/' . $cssPath);
+    ?>
+        <link rel="stylesheet" href="<?= e($cssPath) ?>?v=<?= $cssVersion ?>">
     <?php endforeach; ?>
 </head>
 <body class="<?= e($bodyClass ?? '') ?>">

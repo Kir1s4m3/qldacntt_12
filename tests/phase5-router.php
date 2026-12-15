@@ -812,6 +812,34 @@ final class Phase5FixtureClient extends SupabaseClient
             throw new RuntimeException('Item not found', 404);
         }
 
+        if ($fn === 'report_print_issue') {
+            $this->requireRole($state, $email, $site, ['owner', 'manager', 'staff', 'technician']);
+            foreach ($state['prints'] as &$job) {
+                if ($job['id'] !== $p['p_print_job_id']) continue;
+                $job['status'] = $p['p_printed_copies'] ? 'partial' : 'failed';
+                $job['printed_copies'] = $p['p_printed_copies'];
+                $job['wasted_copies'] = $p['p_wasted_copies'];
+                $job['error_description'] = $p['p_error_description'];
+                $job['confirmed_by_email'] = $email;
+                return ['ok' => true];
+            }
+            throw new RuntimeException('Print job not found');
+        }
+        if ($fn === 'request_reprint') {
+            $this->requireRole($state, $email, $site, ['owner', 'manager', 'staff', 'technician']);
+            if (!preg_match('/^[a-f0-9]{32}$/', $p['p_request_key'])) throw new RuntimeException('invalid_reprint');
+            foreach ($state['prints'] as $original) {
+                if ($original['session_id'] !== $p['p_session_id']) continue;
+                $state['prints'][] = [
+                    'id' => 'reprint-' . $p['p_request_key'], 'kind' => 'reprint',
+                    'status' => 'printed', 'simulated' => true, 'note' => $p['p_note'],
+                    'requested_copies' => $p['p_copies'], 'printed_copies' => $p['p_copies'],
+                    'wasted_copies' => 0, 'error_description' => '',
+                ] + $original;
+                return ['ok' => true, 'status' => 'printed', 'printed_copies' => $p['p_copies']];
+            }
+            throw new RuntimeException('Session not found');
+        }
         if ($fn === 'list_branch_print_jobs') {
             $this->requireRole($state, $email, $site, ['owner', 'manager', 'staff', 'technician']);
             return array_values($state['prints']);
@@ -929,6 +957,43 @@ final class Phase5FixtureClient extends SupabaseClient
             return ['ok' => true, 'id' => $a['id'], 'bucket' => 'media-library', 'object_path' => $a['object_path'], 'file_name' => $a['file_name'], 'mime_type' => $a['mime_type'], 'byte_size' => $a['byte_size'], 'sha256' => $a['sha256'], 'status' => $a['status']];
         }
 
+        if ($fn === 'schedule_shift') {
+            $this->requireRole($state, $email, $site, ['owner','manager']);
+            if ($p['employee'] !== 'demo' || count($p) !== 4) throw new RuntimeException('Invalid shift');
+            $state['test_shifts'][] = [
+                'email'=>'staff@example.invalid', 'starts_at'=>$p['starts'], 'ends_at'=>$p['ends'],
+                'mine'=>false, 'clock_in'=>null, 'clock_out'=>null,
+            ];
+            return [];
+        }
+        if ($fn === 'workforce_summary') {
+            return ['employees'=>[['id'=>'demo','email'=>'staff@example.invalid']], 'shifts'=>$state['test_shifts'] ?? [], 'payroll'=>[]];
+        }
+        if ($fn === 'finance_report') {
+            return [
+                'count'=>1, 'total'=>80000, 'can_close'=>true,
+                'anomalies'=>1, 'issues'=>[[
+                    'reference'=>'REF-001', 'type'=>'amount_mismatch',
+                    'expected'=>80000, 'received'=>70000, 'time'=>$p['starts'],
+                ]],
+                'closures'=>$state['finance_closures'] ?? [],
+            ];
+        }
+        if ($fn === 'close_revenue') {
+            if (isset($p['declared']) || empty($p['reason'])) throw new RuntimeException('Invalid closing data');
+            $state['finance_closures'] = [[
+                'id'=>'test-closure', 'starts_at'=>$p['starts'], 'ends_at'=>$p['ends'],
+                'paid_total_vnd'=>80000, 'note'=>$p['reason'],
+            ]];
+            return [];
+        }
+        if ($fn === 'reconcile_revenue') {
+            $this->requireRole($state, $email, $site, ['owner','manager']);
+            $state['finance_closures'][0] += [
+                'vnpay_total_vnd'=>$p['vnpay_total'], 'review_reason'=>$p['reason'], 'reviewed_at'=>gmdate('c'),
+            ];
+            return [];
+        }
         if ($fn === 'search_customer_collections') {
             $role = $this->requireRole($state, $email, $site, ['owner', 'manager', 'staff']);
             if ($role === 'staff' && empty($state['users'][$email]['memberships'][$site]['photo_support'])) {
@@ -1009,6 +1074,14 @@ if ($path === '/__test/fail-next') {
     exit;
 }
 
+if ($path === '/demo-team') {
+    $page = 'team';
+    $navigation = ['team'=>['Ca làm & tiền lương','users']];
+    $demo = DemoRepository::dashboard();
+    $shiftSlots = ShiftSchedule::SLOTS;
+    require dirname(__DIR__) . '/app/views/admin.php';
+    exit;
+}
 if ($path === '/admin.php') {
     AccessController::handle($config, true, $client, $mediaStorage, $photoStorage, $service);
     exit;

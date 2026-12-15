@@ -17,6 +17,7 @@ spl_autoload_register(static function (string $class): void {
         'PhotoSyncController' => 'controllers/PhotoSyncController.php',
         'MediaAssetController' => 'controllers/MediaAssetController.php',
         'DemoRepository' => 'models/DemoRepository.php',
+        'ShiftSchedule' => 'models/ShiftSchedule.php',
         'SupabaseClient' => 'services/SupabaseClient.php',
         'SupabaseServiceClient' => 'services/SupabaseServiceClient.php',
         'SupabaseStorageClient' => 'services/SupabaseStorageClient.php',

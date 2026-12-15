@@ -8,7 +8,7 @@
 | Chụp, trang trí và nhận ảnh, hình 7–12 | Kiosk giữ ảnh trong IndexedDB. Backend đối chiếu từng vị trí trong Storage rồi cấp QR Gallery. Nhân viên xác minh khách trước khi cấp lại. | Phase 4 kiểm tra tải lại giữa lượt, mất phản hồi khi cấp QR, bộ 5/5 và 1/1, tệp sai nội dung và liên kết hết hạn. |
 | Phòng chụp, vật tư và bảo trì, hình 1, 17–18 và 21 | Điều kiện sẵn sàng của máy chi phối việc tạo đơn. Nhân viên xác nhận kết quả in để trừ giấy. Kỹ thuật viên xử lý phiếu sự cố. | Phase 5 DB, HTTP và trình duyệt kiểm tra phiếu trùng, biến động kho, quyền xem tư liệu và tiêu hao giấy. |
 | Phân công, nhân sự và duyệt lương, hình 13, 16, 19–20 và 22 | Phân công gắn với cơ sở. Lịch ca chống chồng giờ giữa hai cơ sở. Công thực tế và chính sách lương là đầu vào bảng lương do chủ duyệt. | Auth/session và Phase 6/7 DB kiểm tra quyền theo vai trò, ca trùng, vào/ra ca và khóa kỳ lương đã duyệt. |
-| Chốt ca và báo cáo, hình 2, 14–15 | Báo cáo lấy các giao dịch đã trả tiền trong khoảng ca. Chốt ca lưu chi tiết giao dịch, số thực thu và giải trình chênh lệch. | Phase 6/7 DB kiểm tra loại giao dịch thất bại, yêu cầu giải trình và từ chối chốt trùng. |
+| Chốt ca và báo cáo, hình 2, 14–15 | Chốt ca lưu các giao dịch đã trả tiền và giải trình bất thường. Quản lý hoặc chủ cơ sở đối soát riêng với báo cáo VNPay. | Phase 6/7 DB kiểm tra tổng tiền, giải trình theo tình huống, chống chốt và đối soát trùng, phân quyền và lịch sử cũ. |
 
 Đã trích văn bản và nội dung ô bảng theo thứ tự thân tài liệu, đối chiếu chú thích với 26 ảnh nhúng của PTTKHT và 14 ảnh của QLDA. Hồ sơ QLDA gồm sơ đồ WBS, PDM và ảnh tiến độ ProjectLibre. Chữ nhỏ trong hình tiến độ chưa được xác minh theo từng đầu việc. Phụ lục dùng từ điển WBS trong phần văn bản để xác định phạm vi bàn giao.
 

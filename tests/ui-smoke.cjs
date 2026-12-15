@@ -28,8 +28,9 @@ fs.mkdirSync(screenshots, { recursive: true });
         await page.locator('[data-camera="mono"]').click();
         await page.locator('#next-button').click();
         await page.locator('[data-frame="grid"]').click();
-        await page.locator('#next-button').click();
-        await page.locator('[data-layout="mosaic"]').click();
+        assert.equal(await page.locator('[data-frame="grid"]').getAttribute('aria-pressed'), 'true');
+        await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
+        await page.locator('[data-layout="standard"]').click();
         await page.locator('#next-button').click();
         await page.locator('[data-template="landscape"]').click();
         await page.locator('#next-button').click();
@@ -56,19 +57,23 @@ fs.mkdirSync(screenshots, { recursive: true });
         const photoCount = await page.evaluate(
             () => JSON.parse(sessionStorage.getItem('photorain.gallery')).photos.length
         );
-        assert.equal(photoCount, 4);
+        assert.equal(photoCount, 5);
         await page.screenshot({ path: path.join(screenshots, 'finished.png'), fullPage: true });
-        const downloadEvent = page.waitForEvent('download');
-        await page.locator('#download-strip').click();
-        assert.equal((await downloadEvent).suggestedFilename(), 'photo-rain.png');
+        assert.equal(await page.locator('#download-strip').count(), 0);
         await page.getByRole('link', { name: 'Mở trang nhận ảnh' }).click();
-        await page.locator('#download-gallery').waitFor();
-        assert.equal(await page.locator('.gallery-thumbnails img').count(), 4);
+        await page.locator('.gallery-thumbnails img').first().waitFor();
+        const png = page.waitForEvent('download');
+        await page.getByRole('button', { name: 'Tải bộ ảnh PNG' }).click();
+        assert.equal((await png).suggestedFilename(), 'photo-rain.png');
+        const downloadEvent = page.waitForEvent('download');
+        await page.locator('.gallery-thumbnails a').first().click();
+        assert.equal((await downloadEvent).suggestedFilename(), 'photo-rain-1.jpg');
+        assert.equal(await page.locator('.gallery-thumbnails img').count(), 5);
         await page.locator('#gallery-state').selectOption('expired');
         await page.getByRole('heading', { name: 'Liên kết này không còn hiệu lực.' }).waitFor();
         await page.locator('#gallery-state').selectOption('ready');
         console.log(
-            'PASS kiosk: selection, price, payment gates, capture, decoration, PNG and gallery'
+            'PASS kiosk: selection, price, payment gates, capture, decoration and individual gallery downloads'
         );
 
         await page.goto(base + '/admin.php?page=inventory');
@@ -98,8 +103,7 @@ fs.mkdirSync(screenshots, { recursive: true });
         await page.locator('[data-action="add-shift"]').click();
         await page.locator('[name="name"]').selectOption('Nguyễn Minh Anh');
         await page.locator('[name="date"]').fill('2026-10-08');
-        await page.locator('[name="start"]').fill('09:00');
-        await page.locator('[name="end"]').fill('12:00');
+        await page.locator('[name="shift_slot"]').selectOption('morning');
         await page.locator('#save-button').click();
         assert.match(await page.locator('#form-error').innerText(), /trùng thời gian/);
         await page.locator('#edit-dialog [data-close-dialog]').click();

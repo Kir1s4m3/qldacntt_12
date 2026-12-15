@@ -94,7 +94,7 @@ async function run() {
         })).json();
         const ipnA = signVnpay({
             vnp_TmnCode: TMN,
-            vnp_Amount: '7000000',
+            vnp_Amount: '8000000',
             vnp_TxnRef: ordA.merchant_reference,
             vnp_TransactionNo: '141001',
             vnp_ResponseCode: '00',

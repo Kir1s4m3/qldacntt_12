@@ -37,6 +37,16 @@ async function run() {
         await db.exec(readSql('migrations/001_phase3_services_payments.sql'));
         await db.exec(readSql('migrations/002_phase4_photo_storage.sql'));
         await db.exec(readSql('migrations/003_phase4_hardening.sql'));
+        await db.exec(readSql('migrations/008_frame_prices.sql'));
+        await db.exec(readSql('migrations/008_frame_prices.sql'));
+        await db.exec(readSql('migrations/009_large_frame_shots.sql'));
+        assert.equal((await one("select capture_count from packages where code = 'GRID_4'")).capture_count, 5);
+        assert.deepEqual(await all(`select p.code, pp.base_price_vnd from packages p
+            join package_prices pp on pp.package_id = p.id
+            where p.code in ('GRID_4', 'STRIP_4') and pp.is_active order by p.code`), [
+            { code: 'GRID_4', base_price_vnd: 100000 },
+            { code: 'STRIP_4', base_price_vnd: 80000 },
+        ]);
 
         const ownerId = '00000000-0000-4000-8000-000000000020';
         const managerId = '00000000-0000-4000-8000-000000000021';
@@ -91,10 +101,20 @@ async function run() {
 
         // 1. Create order on K02 (5/5 package STRIP_4), test unpaid upload blocked, pay via IPN, test 5/5 upload + finalize.
         await db.exec('reset role; set role service_role');
+        await db.exec('begin');
+        const grid = (await one('select kiosk_create_order($1,$2,$3,$4::smallint,$5,$6,$7) as res',
+            [tokA, 'classic', 'GRID_4', 2, 'PR4-GRID', 'REF4-GRID', 15])).res;
+        assert.equal(grid.amount_vnd, 100000);
+        const paidGrid = (await one('select process_vnpay_ipn($1,$2,$3,$4,$5,$6,$7,$8) as res',
+            ['REF4-GRID', 'VNP4GRID', 100000, 'TMN', '00', '00', 'NCB', '20261211120000'])).res;
+        const progress = (await one('select kiosk_get_session_progress($1,$2) as res', [tokA, paidGrid.session_code])).res;
+        assert.equal(progress.required_files, 6);
+        await db.exec('rollback');
+
         const ord1 = (await one('select kiosk_create_order($1,$2,$3,$4::smallint,$5,$6,$7) as res', [tokA, 'classic', 'STRIP_4', 2, 'PR4-001', 'REF4-001', 15])).res;
         assert.equal(ord1.ok, true);
 
-        const ipn1 = (await one('select process_vnpay_ipn($1,$2,$3,$4,$5,$6,$7,$8) as res', ['REF4-001', 'VNP4001', 70000, 'TMN', '00', '00', 'NCB', '20261211120000'])).res;
+        const ipn1 = (await one('select process_vnpay_ipn($1,$2,$3,$4,$5,$6,$7,$8) as res', ['REF4-001', 'VNP4001', 80000, 'TMN', '00', '00', 'NCB', '20261211120000'])).res;
         assert.equal(ipn1.rsp_code, '00');
         const sess1 = ipn1.session_code;
 

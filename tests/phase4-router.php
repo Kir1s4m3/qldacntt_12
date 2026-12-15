@@ -185,8 +185,8 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
                     ['id' => 'classic', 'code' => '01', 'name' => 'Classic', 'description' => 'Tự nhiên', 'filter' => 'none'],
                 ],
                 'packages' => [
-                    ['id' => 'strip', 'package_code' => 'STRIP_4', 'frame_code' => 'strip', 'name' => 'Dải ảnh', 'description' => '4 khoảnh khắc', 'price' => 70000, 'included_copies' => 2, 'max_copies' => 8, 'extra_copy_price' => 20000, 'capture_count' => 4, 'deliver_shots' => true],
-                    ['id' => 'grid', 'package_code' => 'GRID_4', 'frame_code' => 'grid', 'name' => 'Khung lớn', 'description' => '4 khoảnh khắc', 'price' => 100000, 'included_copies' => 2, 'max_copies' => 8, 'extra_copy_price' => 20000, 'capture_count' => 4, 'deliver_shots' => true],
+                    ['id' => 'strip', 'package_code' => 'STRIP_4', 'frame_code' => 'strip', 'name' => 'Khung nhỏ', 'description' => '4 khoảnh khắc', 'price' => 80000, 'included_copies' => 2, 'max_copies' => 8, 'extra_copy_price' => 20000, 'capture_count' => 4, 'deliver_shots' => true],
+                    ['id' => 'grid', 'package_code' => 'GRID_4', 'frame_code' => 'grid', 'name' => 'Khung lớn', 'description' => '5 khoảnh khắc', 'price' => 100000, 'included_copies' => 2, 'max_copies' => 8, 'extra_copy_price' => 20000, 'capture_count' => 5, 'deliver_shots' => true],
                     ['id' => 'final_only', 'package_code' => 'FINAL_ONLY', 'frame_code' => 'final_only', 'name' => 'Chỉ ảnh ghép', 'description' => '1 ảnh ghép', 'price' => 60000, 'included_copies' => 2, 'max_copies' => 8, 'extra_copy_price' => 20000, 'capture_count' => 4, 'deliver_shots' => false],
                 ],
             ];
@@ -197,7 +197,7 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
                 return ['ok' => false, 'error' => 'kiosk_unpaired'];
             }
             $pkgs = [
-                'STRIP_4' => ['price' => 70000, 'name' => 'Dải ảnh', 'frame' => 'strip', 'deliver_shots' => true],
+                'STRIP_4' => ['price' => 80000, 'name' => 'Khung nhỏ', 'frame' => 'strip', 'deliver_shots' => true],
                 'GRID_4' => ['price' => 100000, 'name' => 'Khung lớn', 'frame' => 'grid', 'deliver_shots' => true],
                 'FINAL_ONLY' => ['price' => 60000, 'name' => 'Chỉ ảnh ghép', 'frame' => 'final_only', 'deliver_shots' => false],
             ];
@@ -226,7 +226,7 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
                 'filter_code' => (string) $p['p_filter_code'],
                 'filter_name' => 'Classic',
                 'css_filter' => 'none',
-                'capture_count' => 4,
+                'capture_count' => $pkgCode === 'GRID_4' ? 5 : 4,
                 'deliver_shots' => $pkgs[$pkgCode]['deliver_shots'],
                 'expires_at' => $expiresAt,
             ];
@@ -531,9 +531,9 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
 
                     if (!empty($p['p_queue_print']) && !isset($state['prints'][$sessCode])) {
                         $state['prints'][$sessCode] = [
-                            'status' => 'queued',
+                            'status' => 'printed', 'simulated' => true,
                             'requested_copies' => $ord['print_copies'],
-                            'note' => 'Đã ghi nhận yêu cầu in (' . $ord['print_copies'] . ' bản) · chờ máy in vật lý',
+                            'note' => 'Đã mô phỏng in tự động.',
                         ];
                     }
 
