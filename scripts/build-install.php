@@ -46,7 +46,17 @@ foreach ($files as $file) {
     }
     $sql .= "\n\n-- ===== $file =====\n" . $parts[1] . $parts[2];
 }
-$sql .= "\n\ncommit;\n";
+$sql .= <<<'SQL'
+
+
+commit;
+
+-- Kiểm tra cơ sở và máy mẫu sau khi cài đặt.
+select b.code as co_so, k.code as may
+from public.branches b join public.booths k on k.branch_id = b.id
+where b.code = 'DEMO' and k.code = 'K02';
+
+SQL;
 if (file_put_contents("$dir/install.sql", $sql) !== strlen($sql)) {
     throw new RuntimeException('Không ghi được database/install.sql');
 }

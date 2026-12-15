@@ -9817,3 +9817,8 @@ revoke all on function public.finance_report(uuid,timestamptz,timestamptz) from 
 grant execute on function public.finance_report(uuid,timestamptz,timestamptz) to authenticated;
 
 commit;
+
+-- Kiểm tra cơ sở và máy mẫu sau khi cài đặt.
+select b.code as co_so, k.code as may
+from public.branches b join public.booths k on k.branch_id = b.id
+where b.code = 'DEMO' and k.code = 'K02';

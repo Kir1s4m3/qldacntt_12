@@ -2,15 +2,38 @@
 
 Để chạy bản thử nghiệm qua HTTPS trên Render Free bằng Docker, xem [hướng dẫn triển khai Render](docs/RENDER.md).
 
-Bản test dùng chung dự án Supabase và merchant VNPay Sandbox của chủ dự án. Người test cần Git, XAMPP với PHP 8.2 có bật cURL, đường dẫn Git và thông tin cấu hình chủ dự án gửi riêng.
+Người test cần Git và XAMPP với PHP 8.2 có bật cURL. Bạn có thể dùng dự án Supabase thử nghiệm được cấp sẵn hoặc tự cài trên dự án mới. Để thử thanh toán, cần thêm thông tin VNPay Sandbox.
 
 ## Cài cơ sở dữ liệu trên Supabase riêng
 
 Nếu dùng chung dự án Supabase đã cấu hình, bỏ qua phần này.
 
-Với dự án Supabase mới, chỉ cần chạy **[database/install.sql](database/install.sql)** một lần. Mở **SQL Editor** của dự án mới, tạo truy vấn, dán toàn bộ nội dung tệp rồi bấm **Run**. Tệp đã bao gồm cấu trúc bảng, phân quyền, dữ liệu mẫu và toàn bộ migration trong một giao dịch. Không chạy thêm từng tệp SQL sau đó.
+### Tải SQL từ GitHub và chạy trên Supabase
 
-Bản cài tạo cơ sở mẫu DEMO và máy K02. Tài khoản quản trị và thông tin kết nối riêng cần được cấu hình riêng cho dự án.
+1. Trên GitHub, mở **[database/install.sql](database/install.sql)** rồi chọn **Download raw file**. Nếu đã tải mã nguồn, dùng ngay tệp trong thư mục `database`.
+2. Trong **dự án Supabase mới**, mở **SQL Editor → New query**. Mở tệp vừa tải bằng trình soạn thảo văn bản, sao chép toàn bộ nội dung vào truy vấn rồi bấm **Run** một lần.
+3. Kiểm tra kết quả có dòng **DEMO | K02**. Tệp đã bao gồm cấu trúc bảng, phân quyền, dữ liệu mẫu và các migration 001–011. Không chạy thêm migration hay tệp rollback trên bản cài mới.
+
+### Tạo tài khoản chủ đầu tiên cho dự án mới
+
+Trong **Authentication → Users**, tạo và xác nhận tài khoản test của bạn. Sao chép **User UID**, thay `UID_CUA_BAN` trong truy vấn dưới đây rồi chạy riêng trong SQL Editor của cùng dự án.
+
+```sql
+with account as (
+    insert into public.employee_accounts (user_id)
+    values ('UID_CUA_BAN'::uuid)
+    returning user_id
+)
+insert into public.branch_memberships (user_id, branch_id, role, photo_support)
+select account.user_id, b.id, 'owner', true
+from account cross join public.branches b
+where b.code = 'DEMO'
+returning role;
+```
+
+Khi kết quả là `owner`, tiếp tục bước 1 với thông tin Supabase của dự án vừa tạo. Ở bước 2, đăng nhập trang quản lý bằng tài khoản này.
+
+### Cập nhật dự án đã cài PhotoRain
 
 Nếu cơ sở dữ liệu đã có PhotoRain, chỉ áp dụng các tệp còn thiếu trong [database/migrations](database/migrations/) theo thứ tự số. Nếu đã chạy đến 010, chạy [011_shift_reconciliation.sql](database/migrations/011_shift_reconciliation.sql). Cập nhật ứng dụng cùng lúc vì hàm chốt ca đã bỏ tham số thực thu.
 
@@ -62,7 +85,7 @@ Trong `.env`, thay **5 giá trị bắt đầu bằng `NHAP_`** bằng thông ti
 | `VNPAY_TMN_CODE` | Mã merchant Sandbox |
 | `VNPAY_HASH_SECRET` | Khóa ký của merchant Sandbox |
 
-Giữ `.env` cạnh `README.md`. Git đã bỏ qua tệp này. Các bước đăng nhập bên dưới dùng một tài khoản PhotoRain có sẵn do chủ dự án cấp.
+Giữ `.env` cạnh `README.md`. Git đã bỏ qua tệp này. Nếu dùng dự án chung, đăng nhập bằng tài khoản PhotoRain do chủ dự án cấp.
 
 ## 2. Chạy và kiểm tra đăng nhập
 
