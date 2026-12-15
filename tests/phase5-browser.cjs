@@ -187,12 +187,9 @@ async function run() {
         for (const job of refreshed.prints) delete job.simulated;
         fs.writeFileSync(stateFile, JSON.stringify(refreshed));
         const oldRow = page.locator('.print-jobs tr', {hasText:'PR-OLD'});
-        await page.getByText(/migration 010 và 012/).waitFor({timeout:16000});
-        await oldRow.getByText('Xử lý lệnh').click({timeout:16000});
-        assert.equal(await page.locator('#resume-print [name=print_job_id]').inputValue(), 'job-old');
-        await page.locator('#resume-print [name=action]').click();
-        await oldRow.getByText('Đã in').waitFor({timeout:5000});
-        assert.match(await oldRow.innerText(), /Đạt 5\/5/);
+        await page.getByText(/migration 010/).waitFor({timeout:16000});
+        assert.deepEqual(await oldRow.locator('button').allTextContents(), ['Báo lỗi']);
+        assert.equal(await page.locator('.print-dialog').count(), 2);
         // Inventory page: Owner adds shared catalog item with supply_kind, Manager cannot see global catalog form
         await page.locator('a.nav-item', { hasText: 'Vật tư & phụ kiện' }).click();
         await page.locator('input[name="sku"]').fill('PK-BAND-01');

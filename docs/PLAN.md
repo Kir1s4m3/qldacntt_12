@@ -129,7 +129,7 @@ Migration 007 tổng hợp các lần thanh toán thành công theo thời đi�
    - `load_booth_supplies()` đối chiếu đúng `supply_kind` (`paper`/`ink`), tỷ lệ quy đổi hợp lý và idempotency key chống nạp trùng khi retry.
 4. **Liên kết vật tư in (`print_jobs`):**
    - Từ migration 010, chỉ mô phỏng in khi đơn đã thanh toán và bộ ảnh hoàn tất. Mỗi lượt có tối đa một lệnh đầu tiên. Máy sẵn sàng và đủ vật tư thì ghi `printed` và trừ theo định mức đúng một lần. Nếu máy không sẵn sàng hoặc thiếu vật tư, ghi `failed`, giữ nguyên vật tư và vẫn cấp QR ảnh.
-   - Migration 012 cho phép chủ cơ sở, quản lý và nhân viên xử lý từng lệnh còn chờ thuộc cơ sở khi ảnh còn hạn và đủ bộ. Kiosk và lịch sử in tự đọc lại trạng thái. Không chạy hàng loạt lệnh cũ khi nâng cấp.
+   - Kiosk và lịch sử in tự đọc lại trạng thái. Không chạy lại các lệnh cũ khi nâng cấp.
    - Nhân viên dùng `report_print_issue` để báo in thiếu hoặc hỏng kèm lý do. Chỉ hoàn vật tư cho bản chưa in. `request_reprint` kiểm tra quyền, đơn đã thanh toán và ảnh thành phẩm còn hạn, yêu cầu lý do, chống tạo lệnh lặp bằng mã yêu cầu. Chưa kết nối máy in vật lý.
 5. **Kho tư liệu Media riêng (`media_folders`, `media_assets`, `storage_cleanup_jobs`, bucket private `media-library`):**
    - Tách hoàn toàn bucket `media-library` (private) khỏi `customer-photos`.

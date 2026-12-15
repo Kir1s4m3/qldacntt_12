@@ -12,7 +12,9 @@ Với dự án Supabase mới, chỉ cần chạy **[database/install.sql](datab
 
 Bản cài tạo cơ sở mẫu DEMO và máy K02. Tài khoản quản trị và thông tin kết nối riêng cần được cấu hình riêng cho dự án.
 
-Nếu cơ sở dữ liệu đã có PhotoRain, chỉ áp dụng các tệp còn thiếu trong [database/migrations](database/migrations/) theo thứ tự số. Nếu đã chạy đến 010, chạy [011_shift_reconciliation.sql](database/migrations/011_shift_reconciliation.sql) rồi [012_resume_print.sql](database/migrations/012_resume_print.sql). Cập nhật ứng dụng cùng lúc vì hàm chốt ca đã bỏ tham số thực thu.
+Nếu cơ sở dữ liệu đã có PhotoRain, chỉ áp dụng các tệp còn thiếu trong [database/migrations](database/migrations/) theo thứ tự số. Nếu đã chạy đến 010, chạy [011_shift_reconciliation.sql](database/migrations/011_shift_reconciliation.sql). Cập nhật ứng dụng cùng lúc vì hàm chốt ca đã bỏ tham số thực thu.
+
+Nếu đã áp dụng migration 012 của bản cũ, chạy [rollback_resume_print.sql](database/rollback_resume_print.sql) để gỡ hàm in thủ công. Lịch sử in và số lượng vật tư được giữ nguyên.
 
 ### Đối soát và chốt ca
 
@@ -24,16 +26,15 @@ Chủ cơ sở hoặc quản lý mở **Ca đã chốt**, nhập tổng tiền t
 
 Sau khi thanh toán và lưu đủ ảnh, kiosk tự mô phỏng in. Không có lệnh gửi ra máy in vật lý. Dữ liệu vật tư của máy trong Supabase **sẽ thay đổi** theo số bản và định mức. Mực tính theo phần trăm, làm tròn theo lệnh. Định mức mực bằng 0 thì chỉ trừ giấy. Bản demo chạy riêng trên trình duyệt không cập nhật kho máy chủ.
 
-Nếu đơn mới vẫn **Đang chờ in** sau khi lưu đủ ảnh, kiểm tra các hàm trong SQL Editor của đúng dự án Supabase.
+Nếu đơn mới vẫn **Đang chờ in** sau khi lưu đủ ảnh, kiểm tra hàm mô phỏng in trong SQL Editor của đúng dự án Supabase.
 
 ```sql
-select to_regprocedure('public._simulate_print(uuid)') as migration_010,
-       to_regprocedure('public.resume_print_job(uuid,uuid)') as migration_012;
+select to_regprocedure('public._simulate_print(uuid)') as migration_010;
 ```
 
-Giá trị NULL cho biết hàm tương ứng đang thiếu. Kiểm tra và áp dụng các migration còn thiếu theo thứ tự, gồm [010_simulated_printing.sql](database/migrations/010_simulated_printing.sql) cho tự động in và 012 cho xử lý lệnh cũ. Không chạy lại install.sql trên dữ liệu hiện có.
+Giá trị NULL cho biết hàm đang thiếu. Kiểm tra và áp dụng các migration còn thiếu theo thứ tự, gồm [010_simulated_printing.sql](database/migrations/010_simulated_printing.sql) cho tự động in. Không chạy lại install.sql trên dữ liệu hiện có.
 
-Với lệnh cũ chưa in, vào **Đơn, thanh toán & in**, tìm đúng mã đơn, chọn **Xử lý lệnh → Mô phỏng in**. Đơn phải đã thanh toán, ảnh đủ và còn hạn. Lệnh thành công chuyển sang **Đã in** và chỉ trừ vật tư một lần. Kiosk đang mở đọc lại lệnh chờ mỗi 5 giây. Bảng lịch sử in cập nhật mỗi 10 giây khi đang xem và không mở hộp thoại.
+Kiosk đang mở đọc lại lệnh chờ mỗi 5 giây. Bảng lịch sử in cập nhật mỗi 10 giây khi đang xem và không mở hộp thoại.
 
 Trong **Đơn, thanh toán & in**, chỉ dùng **Báo lỗi** khi kết quả khác với số bản yêu cầu. Nhập số bản đạt, số tờ hỏng và nguyên nhân. Ví dụ, nếu yêu cầu 3 bản, nhận 1 bản đạt và 1 tờ hỏng thì hệ thống tính vật tư cho 2 bản. Khi đã xử lý sự cố, chọn **In lại**, nhập số bản cần bù và lý do. Mỗi lệnh in lại thành công tiêu hao vật tư riêng.
 

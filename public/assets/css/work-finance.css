@@ -49,7 +49,26 @@
 .work-finance-page summary {
     cursor: pointer;
     font-weight: 600;
-    padding: 8px 0;
+    padding: 12px 18px;
+    border-radius: 24px;
+    background: #fcfafb;
+    border: 1px solid var(--line);
+}
+.work-finance-page details[open] > summary {
+    margin-bottom: 12px;
+    color: var(--brand);
+    background: var(--brand-soft);
+}
+.work-finance-page form + details {
+    margin-top: 14px;
+}
+.work-finance-page > .panel:has([name=criterion]) {
+    container-type: inline-size;
+}
+@container (min-width: 720px) {
+    .work-finance-page > .panel form:has([name=criterion]) {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
 }
 .closed-shift {
     border-top: 1px solid var(--line);

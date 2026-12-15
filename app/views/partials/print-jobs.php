@@ -11,9 +11,8 @@
         <?php require __DIR__ . '/print-table.php'; ?>
     </div>
 </div>
-<?php foreach (['print-issue' => 'Báo lỗi in', 'reprint' => 'In lại ảnh', 'resume-print' => 'Xử lý lệnh đang chờ'] as $dialogId => $dialogTitle):
+<?php foreach (['print-issue' => 'Báo lỗi in', 'reprint' => 'In lại ảnh'] as $dialogId => $dialogTitle):
     $issue = $dialogId === 'print-issue';
-    $resume = $dialogId === 'resume-print';
 ?>
 <dialog class="print-dialog" id="<?= $dialogId ?>" aria-labelledby="<?= $dialogId ?>-title">
     <form method="post" class="dialog-body">
@@ -23,9 +22,7 @@
         <input type="hidden" name="branch" value="<?= e($site) ?>">
         <input type="hidden" name="page" value="orders">
         <input type="hidden" name="<?= $dialogId === 'reprint' ? 'session_id' : 'print_job_id' ?>" data-print-id>
-        <?php if ($resume): ?>
-            <p>Chỉ xử lý nếu đơn chưa in. Mô phỏng thành công sẽ trừ giấy và mực theo số bản yêu cầu.</p>
-        <?php elseif ($issue): ?>
+        <?php if ($issue): ?>
             <div class="print-counts">
                 <label class="field">Số bản đạt<input type="number" name="printed_copies" min="0" required></label>
                 <label class="field">Số tờ hỏng<input type="number" name="wasted_copies" min="0" value="0" required></label>
@@ -40,7 +37,7 @@
         <?php endif ?>
         <div class="dialog-actions">
             <button class="button button-outline" type="button" data-cancel>Hủy</button>
-            <button class="button button-primary" name="action" value="<?= $resume ? 'resume_print_job' : ($issue ? 'report_print_issue' : 'create_reprint_job') ?>"><?= $resume ? 'Mô phỏng in' : ($issue ? 'Ghi nhận lỗi' : 'In lại') ?></button>
+            <button class="button button-primary" name="action" value="<?= $issue ? 'report_print_issue' : 'create_reprint_job' ?>"><?= $issue ? 'Ghi nhận lỗi' : 'In lại' ?></button>
         </div>
     </form>
 </dialog>

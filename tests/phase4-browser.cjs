@@ -187,6 +187,7 @@ async function run() {
         await page.locator('#print-notice').filter({hasText:'Đã mô phỏng in'}).waitFor({timeout:12000});
         assert.equal(await page.locator('#qr-note a').getAttribute('href'), originalLink);
         assert.equal(await page.locator('#download-strip').count(), 0);
+        assert.equal(await page.getByRole('button', {name:/PNG/i}).count(), 0);
         assert.match(await page.locator('#print-notice').innerText(), /Đã mô phỏng in 2 bản/);
         const galleryHref = await page.locator('#qr-note a').getAttribute('href');
         assert.ok(galleryHref && galleryHref.includes('gallery?token='));
@@ -279,7 +280,9 @@ async function run() {
         }));
         await mobilePage.goto(origin + '/gallery-demo');
         await mobilePage.locator('.gallery-thumbnails img').first().waitFor({timeout:5000});
-        assert.equal(await mobilePage.locator('#download-gallery').count(),0);
+        const png = mobilePage.waitForEvent('download');
+        await mobilePage.getByRole('button', {name:'Tải bộ ảnh PNG'}).click();
+        assert.equal((await png).suggestedFilename(),'photo-rain.png');
         const download = mobilePage.waitForEvent('download');
         await mobilePage.locator('.gallery-thumbnails a').first().click();
         assert.equal((await download).suggestedFilename(),'photo-rain-1.jpg');

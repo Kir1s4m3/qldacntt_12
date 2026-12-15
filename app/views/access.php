@@ -262,7 +262,7 @@ $formatCollectionStatus = static function (array $col): array {
                     <p>Số liệu trực tiếp từ Supabase theo phạm vi cơ sở và vai trò được phân công.</p>
                 </div>
             </div>
-            <div class="stats-grid">
+            <div class="stats-grid overview-stats">
                 <?php if ($canOps): ?>
                     <div class="stat-card">
                         <span>Doanh thu đã xác nhận (30 đơn gần nhất)</span>
@@ -382,31 +382,33 @@ $formatCollectionStatus = static function (array $col): array {
                     $ink = (int) ($b['ink_remaining_percent'] ?? 0);
                 ?>
                     <article class="panel equipment-card">
-                        <div class="equipment-top">
-                            <span class="booth-number"><?= e((string) $b['booth_code']) ?></span>
-                            <span class="badge <?= e($bBadge) ?>"><?= e($bText) ?></span>
-                        </div>
-                        <h2><?= e((string) $b['display_name']) ?></h2>
-                        <p><?= e((string) ($b['concept'] ?: 'Chưa gắn concept')) ?> · Sự cố mở: <?= (int) ($b['open_incidents'] ?? 0) ?></p>
-                        <div class="resource-row">
-                            <span>Giấy trong máy</span><strong><?= $paper ?> tờ (tối thiểu <?= (int) ($b['min_paper_required'] ?? 8) ?>)</strong>
-                        </div>
-                        <div class="meter">
-                            <span style="width:<?= min(100, (int) round(($paper / 300) * 100)) ?>%;background:<?= $paper < (int) ($b['min_paper_required'] ?? 8) ? '#be8237' : '#8d2036' ?>"></span>
-                        </div>
-                        <div class="resource-row">
-                            <span>Mực in</span><strong><?= $ink ?>% (tối thiểu <?= (int) ($b['min_ink_required'] ?? 5) ?>%)</strong>
-                        </div>
-                        <div class="meter">
-                            <span style="width:<?= max(0, min(100, $ink)) ?>%;background:<?= $ink < (int) ($b['min_ink_required'] ?? 5) ? '#be8237' : '#8d2036' ?>"></span>
-                        </div>
-                        <p class="muted" style="font-size:0.8rem;margin:0.5rem 0;">
-                            Kiosk: <?= !empty($b['has_active_token']) ? 'Đã cấp mã' : 'Chưa ghép đôi' ?> ·
-                            Lượt hiện tại: <?= !empty($b['active_session_code']) ? e((string) $b['active_session_code']) . ' (' . e((string) $b['active_session_status']) . ')' : 'Trống' ?>
-                        </p>
+                        <div class="equipment-summary">
+                            <div class="equipment-top">
+                                <span class="booth-number"><?= e((string) $b['booth_code']) ?></span>
+                                <span class="badge <?= e($bBadge) ?>"><?= e($bText) ?></span>
+                            </div>
+                            <h2><?= e((string) $b['display_name']) ?></h2>
+                            <p><?= e((string) ($b['concept'] ?: 'Chưa gắn concept')) ?> · Sự cố mở: <?= (int) ($b['open_incidents'] ?? 0) ?></p>
+                            <div class="resource-row">
+                                <span>Giấy trong máy</span><strong><?= $paper ?> tờ (tối thiểu <?= (int) ($b['min_paper_required'] ?? 8) ?>)</strong>
+                            </div>
+                            <div class="meter">
+                                <span style="width:<?= min(100, (int) round(($paper / 300) * 100)) ?>%;background:<?= $paper < (int) ($b['min_paper_required'] ?? 8) ? '#be8237' : '#8d2036' ?>"></span>
+                            </div>
+                            <div class="resource-row">
+                                <span>Mực in</span><strong><?= $ink ?>% (tối thiểu <?= (int) ($b['min_ink_required'] ?? 5) ?>%)</strong>
+                            </div>
+                            <div class="meter">
+                                <span style="width:<?= max(0, min(100, $ink)) ?>%;background:<?= $ink < (int) ($b['min_ink_required'] ?? 5) ? '#be8237' : '#8d2036' ?>"></span>
+                            </div>
+                            <p class="muted" style="font-size:0.8rem;margin:0.5rem 0;">
+                                Kiosk: <?= !empty($b['has_active_token']) ? 'Đã cấp mã' : 'Chưa ghép đôi' ?> ·
+                                Lượt hiện tại: <?= !empty($b['active_session_code']) ? e((string) $b['active_session_code']) . ' (' . e((string) $b['active_session_status']) . ')' : 'Trống' ?>
+                            </p>
 
+                        </div>
                         <?php if ($canTechOrManager): ?>
-                            <form method="post" style="display:grid;gap:6px;margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid var(--line);">
+                            <form method="post" class="equipment-section">
                                 <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                                 <input type="hidden" name="branch" value="<?= e($site) ?>">
                                 <input type="hidden" name="page" value="equipment">
@@ -433,7 +435,7 @@ $formatCollectionStatus = static function (array $col): array {
                                 if ($consumables):
                                     $loadIdempKey = bin2hex(random_bytes(16));
                             ?>
-                                <form method="post" style="display:grid;gap:6px;margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid var(--line);">
+                                <form method="post" class="equipment-section">
                                     <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                                     <input type="hidden" name="branch" value="<?= e($site) ?>">
                                     <input type="hidden" name="page" value="equipment">
@@ -461,7 +463,7 @@ $formatCollectionStatus = static function (array $col): array {
                         <?php endif ?>
 
                         <?php if ($canManageBooths): ?>
-                            <form method="post" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid var(--line);">
+                            <form method="post" class="equipment-actions">
                                 <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                                 <input type="hidden" name="branch" value="<?= e($site) ?>">
                                 <input type="hidden" name="page" value="equipment">

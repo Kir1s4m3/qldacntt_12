@@ -229,7 +229,9 @@ if (serverData.mode === 'auth') {
                     <div class="price-row">
                         <span>Số ảnh</span><strong>${hasCapture ? result.photos.length : 1} ảnh</strong>
                     </div>
-                    ${hasCapture ? '' : '<button id="download-gallery" class="button button-primary">Tải ảnh mẫu</button>'}
+                    <button id="download-gallery" class="button button-primary">
+                        ${hasCapture ? 'Tải bộ ảnh PNG' : 'Tải ảnh mẫu'}
+                    </button>
                     <div class="gallery-thumbnails">
                         ${(hasCapture ? result.photos : [sample]).map((src, index) => /* HTML */ `<a href="${src}" download="photo-rain-${index + 1}.jpg" aria-label="Tải ảnh ${index + 1}"><img src="${src}" alt="Ảnh ${index + 1}" /></a>`).join('')}
                     </div>
@@ -238,9 +240,11 @@ if (serverData.mode === 'auth') {
                     </p>
                 </div>
             </div>`;
-        if (!hasCapture) {
-            content.querySelector('#download-gallery').onclick = () => download(sample, 'photo-rain-mau.jpg');
-        }
+        content.querySelector('#download-gallery').onclick = () =>
+            download(
+                hasCapture ? result.strip : sample,
+                hasCapture ? 'photo-rain.png' : 'photo-rain-mau.jpg'
+            );
     }
 
     const select = document.querySelector('#gallery-state');

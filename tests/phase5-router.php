@@ -825,17 +825,6 @@ final class Phase5FixtureClient extends SupabaseClient
             }
             throw new RuntimeException('Print job not found');
         }
-        if ($fn === 'resume_print_job') {
-            $this->requireRole($state, $email, $site, ['owner', 'manager', 'staff']);
-            foreach ($state['prints'] as &$job) {
-                if ($job['id'] !== $p['p_print_job_id']) continue;
-                $job['status'] = 'printed';
-                $job['simulated'] = true;
-                $job['printed_copies'] = $job['requested_copies'];
-                return ['ok' => true] + $job;
-            }
-            throw new RuntimeException('Print job not found');
-        }
         if ($fn === 'request_reprint') {
             $this->requireRole($state, $email, $site, ['owner', 'manager', 'staff', 'technician']);
             if (!preg_match('/^[a-f0-9]{32}$/', $p['p_request_key'])) throw new RuntimeException('invalid_reprint');

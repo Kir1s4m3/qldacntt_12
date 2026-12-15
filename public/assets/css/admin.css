@@ -68,7 +68,7 @@
 }
 .admin-topbar {
     height: 88px;
-    padding: 0 38px;
+    padding: 0 max(38px, calc((100% - 1500px) / 2 + 38px));
     background: #ffffffd9;
     border-bottom: 1px solid var(--line);
     display: flex;
@@ -579,7 +579,7 @@ td strong {
 }
 .equipment-filters {
     display: grid;
-    grid-template-columns: minmax(0, 280px) minmax(0, 200px) max-content;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) max-content;
     align-items: end;
     gap: 12px;
 }
@@ -743,7 +743,7 @@ td strong {
     display: flex;
     justify-content: space-between;
     gap: 20px;
-    padding: 15px 38px 30px;
+    padding: 15px max(38px, calc((100% - 1500px) / 2 + 38px)) 30px;
     color: #a296a0;
     font-size: 0.7rem;
 }
@@ -776,6 +776,9 @@ td strong {
     }
     .admin-topbar {
         padding: 0 24px;
+    }
+    .admin-footer {
+        padding-inline: 24px;
     }
     .page-heading {
         align-items: flex-start;
@@ -955,6 +958,29 @@ th {
     flex: none;
     min-height: 44px;
 }
+.admin-body select:not([multiple]) {
+    border-radius: 999px;
+    padding-inline: 16px;
+}
+@supports (appearance: base-select) {
+    .admin-body select::picker(select) {
+        border-radius: 22px;
+        padding: 8px;
+        overflow-x: hidden;
+    }
+    .admin-body select option {
+        border-radius: 18px;
+        padding: 10px 14px;
+        overflow-wrap: anywhere;
+    }
+}
+@supports not (appearance: base-select) {
+    .admin-body select:not([multiple]) {
+        appearance: none;
+        background: white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3 6 5 5 5-5' stroke='%238d2036' stroke-width='2' fill='none'/%3E%3C/svg%3E") right 14px center / 14px no-repeat;
+        padding-right: 38px;
+    }
+}
 .access-workspace :is(.topbar-right, .dashboard-grid > *, .equipment-card, form, .field, input) {
     min-width: 0;
 }
@@ -1057,8 +1083,90 @@ th {
 .access-workspace .supply-controls > * {
     width: 100%;
 }
-.access-workspace .equipment-card form:last-child .button {
+.access-workspace .overview-stats {
+    display: flex;
+    flex-wrap: wrap;
+}
+.overview-stats .stat-card {
+    flex: 1 1 180px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.access-workspace .stat-card > span {
+    min-height: 2lh;
+}
+.access-workspace .dashboard-grid:has(> .panel + .panel > .table-scroll) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.overview-stats .stat-card:first-child {
+    flex-basis: 230px;
+}
+@media (max-width: 1350px) {
+    .overview-stats .stat-card, .overview-stats .stat-card:first-child {
+        flex-basis: 29%;
+    }
+}
+@media (max-width: 700px) {
+    .overview-stats .stat-card, .overview-stats .stat-card:first-child {
+        flex-basis: 45%;
+    }
+    .overview-stats:has(> :nth-child(odd):last-child) .stat-card:first-child {
+        flex-basis: 100%;
+    }
+    .overview-stats:has(> :nth-child(odd):last-child) .stat-card:first-child > span {
+        min-height: 0;
+    }
+}
+.access-workspace .equipment-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+    container-type: inline-size;
+}
+.equipment-summary {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.equipment-section, .equipment-actions {
+    border-top: 1px solid var(--line);
+    margin-top: 16px;
+    padding-top: 16px;
+    gap: 10px;
+}
+.equipment-section {
+    display: flex;
+    flex-direction: column;
+}
+.equipment-section .button {
+    margin-top: auto;
+}
+.equipment-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+.equipment-actions .button {
     flex: 1 1 auto;
+}
+@container (min-width: 940px) {
+    .equipment-card:only-child:has(.equipment-section) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        column-gap: 24px;
+    }
+    .equipment-card:only-child:has(.equipment-section + .equipment-section) {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .equipment-card:only-child .equipment-section {
+        border-top: none;
+        border-left: 1px solid var(--line);
+        padding: 0 0 0 24px;
+        margin: 0;
+    }
+    .equipment-card:only-child .equipment-actions {
+        grid-column: 1 / -1;
+    }
+    .equipment-card:only-child .equipment-actions .button {
+        flex: none;
+    }
 }
 .access-workspace td form .button {
     min-height: 40px;
@@ -1116,6 +1224,7 @@ th {
     }
 }
 @media (max-width: 760px) {
+    .access-workspace .dashboard-grid:has(> .panel + .panel > .table-scroll),
     .access-workspace .paired-cards,
     .access-workspace .equipment-grid {
         grid-template-columns: minmax(0, 1fr);

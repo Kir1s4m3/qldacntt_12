@@ -179,14 +179,14 @@ Không sửa trực tiếp hai tệp DOCX trong Phase 4; bổ sung các điểm 
 - Quản lý và chủ cơ sở nhập tổng tiền từ báo cáo VNPay của ca đã chốt. Chỉ yêu cầu lý do nếu số tiền lệch. Kết quả lưu riêng cùng người đối soát và thời điểm, không ghi đè doanh thu đã chốt.
 - Đã kiểm tra PGlite gồm nâng cấp dữ liệu cũ, phân quyền, chốt và đối soát trùng, cài mới bằng install.sql. Đã kiểm tra HTTP và Edge với dịch vụ giả lập. Chưa áp dụng trên Supabase thật.
 
-## Khôi phục lệnh in đang chờ
+## Theo dõi trạng thái in
 
-- Migration 012 bổ sung `resume_print_job` cho từng lệnh còn chờ. Kiểm tra cơ sở, thanh toán và bộ ảnh còn hạn, ghi nhật ký và dùng lại mô phỏng in của 010. Không tự chạy lại lịch sử.
-- Kiosk đọc lại lệnh chờ mỗi 5 giây, giữ nguyên QR. Bảng lịch sử in tự cập nhật mỗi 10 giây và có thao tác xử lý lệnh cũ.
-- Đã kiểm tra bằng PGlite với migration và install.sql, gồm gọi lặp, thiếu ảnh, sai cơ sở và máy in lỗi. Edge với dịch vụ giả lập đã kiểm tra QR, cập nhật trạng thái và xử lý lệnh qua trang quản trị. Chưa kiểm tra hoặc thay đổi Supabase thật.
+- Đã bỏ thao tác chạy thủ công lệnh đang chờ và loại migration 012 khỏi bản cài mới. Có tệp gỡ hàm riêng cho cơ sở dữ liệu đã áp dụng 012. Chưa thay đổi Supabase thật.
+- Giữ in tự động, báo lỗi và in lại. Kiosk đọc lại trạng thái mỗi 5 giây khi có lệnh chờ, giữ nguyên QR. Lịch sử in cập nhật mỗi 10 giây.
 
 ## Giao diện quản lý và thư viện ảnh cục bộ
 
 - Căn hàng ô nhập, bộ lọc và nút thao tác. Điều chỉnh thanh chọn cơ sở, cuộn menu khi màn hình thấp và chuyển biểu mẫu sang một cột khi thiếu chiều ngang.
-- Bỏ nút tải bộ ảnh PNG trong thư viện demo có ảnh chụp cục bộ. Giữ tải từng ảnh riêng và tải ảnh ghép từ liên kết QR của máy chủ.
-- Đã kiểm tra trên Edge với dữ liệu giả lập. Lệnh `node tests/phase5-browser.cjs --layout` kiểm tra 11 trang quản lý ở 1440, 1024, 768 và 390 px. Các bài kiểm thử trình duyệt Phase 4 và Phase 5 kiểm tra thư viện ảnh và thao tác quản trị.
+- Màn hình hoàn tất lượt chụp không có nút xuất PNG cục bộ. Trang nhận ảnh vẫn cho tải ảnh ghép và từng ảnh riêng. Kiosk và thư viện tải phiên bản JavaScript theo thời điểm sửa tệp.
+- Cân lại thẻ Tổng quan, bộ lọc và thẻ phòng chụp, hai bảng kho và biểu mẫu lương. Bo tròn ô chọn và danh sách mở trên trình duyệt hỗ trợ giao diện chọn tùy chỉnh.
+- Đã kiểm tra trên Edge với dữ liệu giả lập. Lệnh `node tests/phase5-browser.cjs --layout` kiểm tra 11 trang quản lý ở 1920, 1440, 1280, 1024, 768 và 390 px, gồm vị trí nút, khoảng trống bên phải và độ bo góc ô chọn. Các bài kiểm thử trình duyệt Phase 4 và Phase 5 kiểm tra thư viện ảnh và thao tác quản trị.

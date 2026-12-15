@@ -170,7 +170,7 @@ final class AccessController
                     || (in_array($action, ['save_staff_profile','review_payroll'], true) && $role !== 'owner')
                     || (in_array($action, ['schedule_shift','assign_salary_policy','prepare_payroll'], true)
                         && !in_array($role, ['owner','manager'], true))
-                    || (in_array($action, ['close_revenue', 'resume_print_job'], true) && !$canOps)
+                    || ($action === 'close_revenue' && !$canOps)
                     || ($action === 'reconcile_revenue' && !in_array($role, ['owner','manager'], true))
                     || !$pageAllowed
                     || (in_array($action, $ownerOnlyActions, true) && (!$admin || $role !== 'owner'))
@@ -566,19 +566,6 @@ final class AccessController
                             'p_acquired_at' => self::nullIfEmpty(trim((string) ($_POST['acquired_at'] ?? ''))),
                         ]);
                         $message = 'Đã cập nhật đơn vị phụ kiện.';
-                    }
-                    if ($action === 'resume_print_job') {
-                        $result = $client->rpc('resume_print_job', $token, [
-                            'site' => $site,
-                            'p_print_job_id' => (string) ($_POST['print_job_id'] ?? ''),
-                        ]);
-                        if (($result['status'] ?? '') === 'printed') {
-                            $message = 'Đã mô phỏng in ' . (int) $result['printed_copies'] . ' bản.';
-                        } else {
-                            $errorMessage = $message = empty($result['ok'])
-                                ? 'Không thể xử lý lệnh. Kiểm tra thanh toán, số ảnh đã lưu và hạn lưu ảnh.'
-                                : 'Chưa in đủ ảnh. Kiểm tra lịch sử in, máy và vật tư.';
-                        }
                     }
                     if ($action === 'report_print_issue') {
                         $printed = filter_var($_POST['printed_copies'] ?? null, FILTER_VALIDATE_INT);
@@ -1008,9 +995,6 @@ final class AccessController
             return $error->getMessage();
         }
         $msg = $error->getMessage();
-        if (str_contains($msg, 'resume_print_job')) {
-            return 'Không xử lý được lệnh in. Hãy kiểm tra các migration 010 và 012 trên máy chủ.';
-        }
         foreach ([
             'branch_unavailable' => 'Cơ sở đang bảo trì hoặc đóng cửa. Chủ cơ sở cần chuyển cơ sở sang Đang hoạt động trước khi mở máy.',
             'booth_has_blocking_incident' => 'Máy còn phiếu sự cố mức Cao hoặc Nghiêm trọng. Vào Sự cố & bảo trì để xử lý và đóng phiếu trước khi mở máy.',

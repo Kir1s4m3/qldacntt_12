@@ -10,7 +10,7 @@ module.exports = async function checkAdminLayout(page, artifacts) {
         await page.goto(url);
         await page.locator('.admin-main').waitFor({timeout:4000});
         if (name === 'operations') assert.ok(await page.locator('button:has-text("Phân ca")').count());
-        for (const width of [1440, 1024, 768, 390]) {
+        for (const width of [1920, 1440, 1280, 1024, 768, 390]) {
             await page.setViewportSize({width, height:900});
             await page.evaluate(async () => {
                 await document.fonts.ready;
@@ -20,6 +20,15 @@ module.exports = async function checkAdminLayout(page, artifacts) {
                 const problems = [];
                 const rect = el => el.getBoundingClientRect();
                 if (document.documentElement.scrollWidth > innerWidth + 1) problems.push('page overflow');
+                for (const select of document.querySelectorAll('.admin-workspace select:not([multiple])')) {
+                    if (parseFloat(getComputedStyle(select).borderTopLeftRadius) < rect(select).height / 2)
+                        problems.push('square select '+select.name);
+                }
+                for (const item of document.querySelectorAll('.equipment-filters button, .equipment-grid > :only-child, .overview-stats > :last-child')) {
+                    const parent = item.parentElement;
+                    const right = rect(parent).right - parseFloat(getComputedStyle(parent).paddingRight);
+                    if (Math.abs(rect(item).right-right)>2) problems.push('unused space '+parent.className);
+                }
                 for (const button of document.querySelectorAll('.admin-workspace .button')) {
                     const b = rect(button);
                     if (!b.width) continue;
@@ -39,6 +48,13 @@ module.exports = async function checkAdminLayout(page, artifacts) {
             });
             if (problems.length) issues.push([name,width,problems]);
             if (width===1440 || width===390) await page.screenshot({fullPage:true,path:path.join(artifacts,'layout-'+name+'-'+width+'.png')});
+            if (name === 'equipment' && width === 1440 && await page.evaluate(() => CSS.supports('appearance','base-select'))) {
+                const branch = page.locator('#branch-select');
+                await branch.click();
+                await page.waitForSelector('#branch-select:open');
+                await page.screenshot({path:path.join(artifacts,'layout-dropdown.png'),clip:{x:740,y:0,width:700,height:250}});
+                await page.keyboard.press('Escape');
+            }
         }
     }
     console.log(JSON.stringify(issues));

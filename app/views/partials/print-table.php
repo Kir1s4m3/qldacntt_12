@@ -2,7 +2,7 @@
             <thead><tr><th>Đơn / Lượt</th><th>Máy chụp</th><th>Trạng thái</th><th>Số bản</th><th>Thao tác</th></tr></thead>
             <tbody>
             <?php if ($printJobs && !array_key_exists('simulated', $printJobs[0])): ?>
-                <tr><td colspan="5" class="print-error">Máy chủ chưa trả kết quả mô phỏng in. Quản trị viên cần kiểm tra các migration 010 và 012.</td></tr>
+                <tr><td colspan="5" class="print-error">Máy chủ chưa trả kết quả mô phỏng in. Quản trị viên cần kiểm tra migration 010.</td></tr>
             <?php endif ?>
             <?php if (!$printJobs): ?>
                 <tr><td colspan="5" class="muted">Chưa có lệnh in nào tại cơ sở.</td></tr>
@@ -38,10 +38,7 @@
                                 <button type="button" class="button button-outline button-small"
                                     data-print-dialog="print-issue" data-id="<?= e($pj['id']) ?>">Báo lỗi</button>
                             <?php endif ?>
-                            <?php if ($status === 'queued'): ?>
-                                <button type="button" class="button button-primary button-small"
-                                    data-print-dialog="resume-print" data-id="<?= e($pj['id']) ?>">Xử lý lệnh</button>
-                            <?php else: ?>
+                            <?php if ($status !== 'queued'): ?>
                                 <button type="button" class="button button-primary button-small"
                                     data-print-dialog="reprint" data-id="<?= e($pj['session_id']) ?>">In lại</button>
                             <?php endif ?>
