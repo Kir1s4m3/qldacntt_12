@@ -232,7 +232,7 @@ final class KioskApiController
                     'already_paid' => true,
                     'order_code' => $res['order_code'],
                     'amount_vnd' => (int) ($res['amount_vnd'] ?? 0),
-                    'session' => [
+                    'session' => empty($res['session_code']) ? null : [
                         'code' => $res['session_code'] ?? '',
                         'status' => $res['session_status'] ?? 'granted',
                         'collection_id' => $res['collection_id'] ?? null,

@@ -46,6 +46,16 @@ $employeeField = static function () use ($employees): void { ?>
 <label class="field">Tiêu chí KPI<input required maxlength="300" name="criterion"></label><button class="button">Lưu chính sách</button></form><?php endif ?>
 <ul><?php foreach ($workforce['policies'] ?? [] as $p): ?><li><?= e(($employees[$p['user_id']] ?? $p['user_id']).' · '.$p['effective_from'].' · '.$money($p['base_vnd']).' + '.$money($p['hourly_vnd']).'/giờ · '.$p['criterion'].' ('.$money($p['kpi_vnd']).')') ?></li><?php endforeach ?></ul></section>
 <section class="panel"><h2>Bảng lương</h2>
+<?php if ($supervisor && $admin): ?>
+    <form method="post">
+        <?php $hidden('export_payroll'); ?>
+        <label class="field">Tháng kết thúc kỳ lương
+            <input type="month" name="payroll_month" required
+                value="<?= e((new DateTimeImmutable('first day of last month', new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m')) ?>">
+        </label>
+        <button class="button button-outline">Xuất bảng lương đã duyệt (CSV)</button>
+    </form>
+<?php endif ?>
 <?php if ($supervisor): ?><form method="post"><?php $hidden('prepare_payroll'); $employeeField(); ?>
 <label class="field">Từ ngày <input type="date" required name="first_day"></label><label class="field">Đến hết ngày <input type="date" required name="last_day"></label>
 <label><input type="checkbox" name="kpi_met" value="1"> Đạt KPI theo chính sách của kỳ</label>

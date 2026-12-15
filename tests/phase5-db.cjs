@@ -53,6 +53,7 @@ async function run() {
             await db.exec(readSql('migrations/004_phase5_operations.sql'));
             await db.exec(readSql('migrations/005_phase5_hardening.sql'));
             await db.exec(readSql('migrations/010_simulated_printing.sql'));
+            await db.exec(readSql('migrations/014_payment_and_account_audit.sql'));
         }
         const ownerId = '00000000-0000-4000-8000-000000000030';
         const managerId = '00000000-0000-4000-8000-000000000031';
@@ -89,6 +90,35 @@ async function run() {
         const branchDemo = await one("select id from branches where code='DEMO'");
         const branchHd = await one("select id from branches where code='HD'");
         const boothA = await one("select id from booths where code='K02'");
+
+        // TK_017/018: only effective, authorized changes appear in branch history.
+        const history = async site => (await one('select account_change_history($1) as entries',[site])).entries;
+        const setLock = value => db.query('select set_employee_lock($1,$2)',['staff5@example.invalid',value]);
+        const setSupport = value => db.query('select set_photo_support($1,$2,$3)',[branchDemo.id,'staff5@example.invalid',value]);
+        await asUser('authenticated',managerId);
+        await assert.rejects(setLock(true),{code:'42501'});
+        await assert.rejects(setSupport(true),{code:'42501'});
+        await assert.rejects(history(branchDemo.id),{code:'42501'});
+        await asUser('authenticated',ownerId);
+        assert.deepEqual(await history(branchDemo.id),[]);
+        await setLock(true);
+        await setLock(true);
+        await setLock(false);
+        await setSupport(true);
+        await setSupport(true);
+        await setSupport(false);
+        const changes=await history(branchDemo.id);
+        assert.equal(changes.length,4);
+        for (const action of ['employee_lock','photo_support']) {
+            const events=changes.filter(x=>x.action===action);
+            assert.equal(events.length,2);
+            assert.ok(events.every(x=>x.actor==='owner5@example.invalid' && x.employee==='staff5@example.invalid'
+                && x.recorded_at && x.previous!==x.current_value));
+            assert.deepEqual(events.map(x=>x.current_value).sort(),[false,true]);
+        }
+        await asUser('authenticated',otherOwnerId);
+        await assert.rejects(history(branchDemo.id),{code:'42501'});
+        assert.deepEqual(await history(branchHd.id),[]);
 
         // 1. Branches & Booths & Devices management + RBAC
         await asUser('authenticated', managerId);
@@ -268,7 +298,7 @@ async function run() {
         assert.equal((await one('select kiosk_create_order($1,$2,$3,$4::smallint,$5,$6,$7) as res', [tokA, 'classic', 'STRIP_4', 2, 'PR5-003', 'REF5-003', 15])).res.error, 'booth_device_unavailable');
         await asUser('authenticated', ownerId);
         await assert.rejects(db.query('select set_booth_operational_status($1,$2,$3)', [branchDemo.id, boothA.id, 'ready']), /ready conditions/);
-        // Add replacement ready printer -> create unpaid order -> mark replacement printer faulty -> verify retry blocked & late IPN still grants session with anomaly!
+        // Add replacement ready printer -> create unpaid order -> mark replacement printer faulty -> verify retry blocked & late IPN records payment without a session.
         const prn2 = (await one('select upsert_booth_device($1,$2,$3,$4,$5,$6,$7,$8,$9) as res', [
             branchDemo.id, null, boothA.id, 'PRN-02', 'DNP DS-RX1HS #2', 'printer', 'SN-PRN-02', 'ready', 'Máy mới'
         ])).res;
@@ -281,21 +311,58 @@ async function run() {
         assert.equal((await one('select kiosk_retry_payment($1,$2,$3,$4) as res', [tokA, 'PR5-LATE', 'REF5-LATE-2', 15])).res.error, 'booth_device_unavailable');
         const ipnLate = (await one('select process_vnpay_ipn($1,$2,$3,$4,$5,$6,$7,$8) as res', ['REF5-LATE', 'VNP5LATE', ordLate.amount_vnd, 'TMN', '00', '00', 'NCB', '20261211120500'])).res;
         assert.equal(ipnLate.rsp_code, '00');
-        assert.ok(ipnLate.session_code);
+        assert.equal(ipnLate.session_code,null);
         assert.equal(ipnLate.booth_not_ready_reason, 'booth_device_unavailable');
-        // New session without stored final photo MUST be rejected from create_reprint_job!
-        await asUser('authenticated', staffId);
-        const lateSessRow = await one("select id from public.photo_sessions where code = $1", [ipnLate.session_code]);
-        assert.ok(lateSessRow); // Branch staff may read session metadata for their own booth.
-        await asUser('authenticated', otherOwnerId);
-        assert.equal(await one("select id from public.photo_sessions where code = $1", [ipnLate.session_code]), undefined);
-        await db.exec('reset role');
-        const lateSessId = (await one("select id from public.photo_sessions where code = $1", [ipnLate.session_code])).id;
-        await asUser('authenticated', staffId);
-        await assert.rejects(db.query('select request_reprint($1,$2,$3,$4,$5)', [branchDemo.id, lateSessId, 1, 'Chưa chụp','d'.repeat(32)]), /Valid stored final photo/);
         await asUser('authenticated', techId);
         await one('select upsert_booth_device($1,$2,$3,$4,$5,$6,$7,$8,$9)', [branchDemo.id, prn2.device_id, boothA.id, 'PRN-02', 'DNP', 'printer', null, 'ready', 'OK']);
-        // Cancel late session so booth becomes idle for subsequent tests if needed
+        // TT_024: QR issued while ready, then maintenance before the payment callback.
+        const orderFor = async code => {
+            await asUser('service_role');
+            const result = (await one('select kiosk_create_order($1,$2,$3,$4::smallint,$5,$6,$7) as res',
+                [tokA,'classic','STRIP_4',2,code,'REF-'+code,15])).res;
+            assert.ok(result.ok,JSON.stringify(result));
+            return result;
+        };
+        const payFor = async order => {
+            await asUser('service_role');
+            return (await one('select process_vnpay_ipn($1,$2,$3,$4,$5,$6,$7,$8) as res',
+                ['REF-'+order.order_code,'VNP-'+order.order_code,order.amount_vnd,'TMN','00','00','NCB','20261211120600'])).res;
+        };
+        const paused = await orderFor('PR5-PAUSED');
+        await asUser('authenticated',techId);
+        await inspect('maintenance',90);
+        const held=await payFor(paused);
+        assert.equal(held.rsp_code,'00');
+        assert.equal(held.session_code,null);
+        assert.equal(held.booth_ready_on_paid,false);
+        assert.equal(held.booth_not_ready_reason,'booth_unavailable');
+        const paidStatus = (await one('select kiosk_get_order_status($1,$2) as res',[tokA,paused.order_code])).res;
+        assert.equal(paidStatus.order_status,'paid');
+        assert.equal(paidStatus.attempt.status,'paid');
+        assert.equal(paidStatus.session,null);
+        assert.equal(paidStatus.reconciliation_required,true);
+        await asUser('authenticated',techId);
+        await inspect('ready',90);
+        assert.equal((await payFor(paused)).rsp_code,'02');
+        const retried = (await one('select kiosk_retry_payment($1,$2,$3,$4) as res',[tokA,paused.order_code,'REF-REDO',15])).res;
+        assert.equal(retried.already_paid,true);
+        assert.equal(retried.session_code,null);
+        await db.exec('reset role');
+        assert.equal((await one("select count(*)::int as n from payment_anomalies where merchant_reference='REF-PR5-PAUSED' and anomaly_type='booth_unavailable_on_paid'")).n,1);
+        // A separate ready order still grants a session. Reprint needs a stored final photo.
+        const fresh=await payFor(await orderFor('PR5-FRESH'));
+        assert.ok(fresh.session_code);
+        // New session without stored final photo MUST be rejected from create_reprint_job!
+        await asUser('authenticated', staffId);
+        const lateSessRow = await one("select id from public.photo_sessions where code = $1", [fresh.session_code]);
+        assert.ok(lateSessRow); // Branch staff may read session metadata for their own booth.
+        await asUser('authenticated', otherOwnerId);
+        assert.equal(await one("select id from public.photo_sessions where code = $1", [fresh.session_code]), undefined);
+        await db.exec('reset role');
+        const lateSessId = (await one("select id from public.photo_sessions where code = $1", [fresh.session_code])).id;
+        await asUser('authenticated', staffId);
+        await assert.rejects(db.query('select request_reprint($1,$2,$3,$4,$5)', [branchDemo.id, lateSessId, 1, 'Chưa chụp','d'.repeat(32)]), /Valid stored final photo/);
+        // Cancel fresh session so booth becomes idle for subsequent tests if needed
         await asUser('authenticated', ownerId);
         await db.query('select release_booth_session($1,$2)', [branchDemo.id, boothA.id]);
 

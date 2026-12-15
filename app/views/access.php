@@ -811,7 +811,7 @@ $formatCollectionStatus = static function (array $col): array {
                                                 <?php else: ?>
                                                     <input type="hidden" name="direction" value="out">
                                                 <?php endif ?>
-                                                <input type="number" min="1" name="quantity" value="1">
+                                                <input type="number" min="1" step="1" required name="quantity" value="1">
                                                 <input name="note" placeholder="Lý do / ghi chú...">
                                                 <button class="button button-outline button-small" name="action" value="record_stock_movement">Ghi nhận</button>
                                             </form>
@@ -1509,6 +1509,30 @@ $formatCollectionStatus = static function (array $col): array {
                     </form>
                 </div>
             </div>
+            <section class="panel">
+                <h2>Nhật ký khóa tài khoản và quyền hỗ trợ ảnh</h2>
+                <p class="muted">Tối đa 100 thay đổi gần nhất tại cơ sở đang chọn. Khóa tài khoản có hiệu lực trên toàn hệ thống.</p>
+                <?php if (!$accountHistory): ?>
+                    <p>Chưa có thay đổi được ghi nhận.</p>
+                <?php else: ?>
+                    <div class="table-scroll">
+                        <table>
+                            <thead><tr><th>Thời điểm</th><th>Người thực hiện</th><th>Nhân viên</th><th>Thay đổi</th></tr></thead>
+                            <tbody>
+                            <?php foreach ($accountHistory as $change):
+                                $label = $change['action'] === 'employee_lock'
+                                    ? ($change['current_value'] ? 'Khóa tài khoản' : 'Mở khóa tài khoản')
+                                    : ($change['current_value'] ? 'Bật hỗ trợ ảnh' : 'Tắt hỗ trợ ảnh');
+                                $at = (new DateTimeImmutable($change['recorded_at']))->setTimezone(new DateTimeZone('Asia/Ho_Chi_Minh'));
+                            ?>
+                                <tr><td><?= e($at->format('d/m/Y H:i:s')) ?></td><td><?= e($change['actor']) ?></td>
+                                    <td><?= e($change['employee']) ?></td><td><?= e($label) ?></td></tr>
+                            <?php endforeach ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif ?>
+            </section>
         <?php endif ?>
 
         <?php if ($membership && in_array($page, ['operations','finance'], true)) require __DIR__ . '/partials/work-finance.php'; ?>

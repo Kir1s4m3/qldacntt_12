@@ -218,3 +218,45 @@ Không sửa trực tiếp hai tệp DOCX trong Phase 4; bổ sung các điểm 
 
 - Tạo lại `database/install.sql` từ schema, RLS, seed và migration 001–011. Sau khi cài, truy vấn trả về DEMO và K02. README hướng dẫn tải tệp từ GitHub, chạy trên Supabase mới và cấp quyền owner cho UID thử nghiệm.
 - Đã kiểm tra tạo lại tệp cho cùng SHA-256, chạy `node tests/phase5-db.cjs --install` trên PGlite, kiểm tra kết quả mẫu, câu SQL cấp quyền trong README và chặn cài lặp. Chưa chạy trên Supabase thật.
+
+## Phase 8 · Rà soát bộ kiểm thử PhotoRain (15/12/2026)
+
+- Đối chiếu docs/PLAN.md, mã nguồn 841cc56 và chương 5 của QLDA (cap nhat C5 C7).docx. Bổ sung 87 ca trong Test_case_Photorain_Nhom12-2.xlsx, tổng 237 ca thuộc 13 nhóm.
+- Giữ lịch sử 142 Pass và 8 Fail chưa có mô tả kết quả thực tế. 87 ca mới chưa chạy. Đã kiểm tra mã duy nhất, công thức, bộ lọc, danh sách chọn và thử đổi trạng thái trên bản tạm.
+
+## Phase 8 · Kiểm thử cục bộ ngày 15–16/12/2026
+
+- Chạy lại tests/phase8.cjs với PHP XAMPP, Edge, Playwright và PGlite. Đạt 16/16 bộ có sẵn. Trên 87 ca bổ sung, 77 Pass, 4 Fail, 6 Blocked. Kết quả từng ca nằm ở cột J–M của Test_case_Photorain_Nhom12-2.xlsx, lọc đợt ở cột Q. Giữ nguyên 150 trạng thái gốc.
+- TC_TT_024 phát sinh phiên granted dù máy bảo trì khi nhận IPN. TC_LUONG_022 thiếu thao tác xuất bảng lương. TC_TK_017 và TC_TK_018 chặn quyền đúng nhưng không tạo nhật ký khi khóa toàn hệ thống và đổi quyền hỗ trợ ảnh.
+- Cần kiểm tra thêm hiệu lực URL ký, ghi ca đồng thời trên hai kết nối, tiêu chí đồng ý sử dụng ảnh, ngưỡng hiệu năng báo cáo, nghiệm thu năm vai trò và máy in thực. Chỉ dùng dịch vụ giả lập và dữ liệu thử. Không sửa logic ứng dụng.
+
+
+### 16/12/2026 – Đối chiếu và kiểm thử lại các ca gốc
+
+- Đối chiếu QLDA (cap nhat C5 C7) và hai bản PTTKHT Nhóm 12. Trong Test_case_Photorain_Nhom12-2_kiem_thu_lai.xlsx đã bỏ 25/150 ca gốc, giữ mã của 125 ca còn lại và giữ nguyên dữ liệu 87 ca bổ sung. File gốc đang bị khóa.
+- Bộ phase8.cjs đạt 16/16 trên môi trường cục bộ. Đợt kiểm tra ca gốc dùng thêm PHP, PGlite và Playwright với dịch vụ giả lập. Kết quả 112 Pass, 8 Fail, 5 Blocked. Cột O đánh dấu tiêu chí điều chỉnh. Xem lý do loại và phạm vi ở sheet Giả định & lưu ý.
+- Đã ghi nhận thiếu đối chiếu thực thu và thông tin biên bản, nhập kho âm bị đổi thành dương, thiếu tổng doanh thu toàn hệ thống. TC_BC_005 và TC_BC_007 đánh giá theo kỳ vọng bản gốc về trạng thái không có dữ liệu và phạm vi xem ngoài ca.
+- Chưa xác minh đủ thông báo khi máy lỗi sau cấp lượt, mất phản hồi lúc chấm công và chốt ca, UAT khách tự phục vụ, sao lưu và phục hồi định kỳ. Không sửa nghiệp vụ ứng dụng.
+
+
+### 16/12/2026 – Sửa chốt ca, báo cáo và nhập xuất kho
+
+- Theo Phase 5, 7 và 8 trong PLAN.md, cập nhật TC_CHOTCA_006, 013, 015. Chốt ca lưu thực thu, người chốt, thời điểm và số giao dịch. Nếu tổng hoặc số giao dịch thay đổi thì hủy lần lưu và yêu cầu kiểm tra lại. Ghi giải trình khi lệch tiền hoặc có bất thường. Đối soát VNPay vẫn độc lập.
+- TC_BC_001, 004, 005 có báo cáo tổng các cơ sở tài khoản được quản lý, bảng chi tiết theo cơ sở và thông báo khi không có giao dịch thành công. Giữ nguyên quyền xem ngoài ca ở TC_BC_007. TC_VT_008 từ chối số lượng không phải số nguyên dương ở máy chủ.
+- Đã tạo database/migrations/012_revenue_controls.sql và tạo lại database/install.sql bằng scripts/build-install.php. Cập nhật README cho cài mới và nâng cấp. Không áp dụng lên Supabase thật, không chỉnh Excel.
+- Kiểm tra cục bộ đạt 16/16 bộ trong tests/phase8.cjs. Kiểm tra riêng tests/phase5-db.cjs --install thành công. Đã thử cả nâng cấp từ 011, giữ biên bản cũ, hai cơ sở, quyền bị khóa, số liệu thay đổi lúc chốt, nhập kho sai và luồng giao diện bằng Playwright.
+
+
+### 16/12/2026 – Chốt ca bằng một nút
+
+- Theo yêu cầu mới thay cho bước nhập thực thu ở bản 012, nhân viên chọn ca và xác nhận chốt theo các giao dịch đã thanh toán. So với Phase 7 trong PLAN.md, bất thường vẫn hiển thị nhưng không bắt nhân viên giải trình khi chốt. Quản lý vẫn giải trình khi đối soát VNPay có chênh lệch.
+- Migration 013_close_paid_transactions.sql giữ lịch sử cũ, kiểm tra lại tổng tiền và số giao dịch, chặn chốt trùng. Đã đóng gói lại database/install.sql và cập nhật README. Chưa áp dụng trên Supabase thật.
+- Đã chạy đạt phase67-db.cjs, phase5-db.cjs --install, auth-session.cjs và phase5-browser.cjs. Đã kiểm tra ca 0 đồng, ca có cảnh báo, số liệu thay đổi trước khi chốt và đối soát sau chốt.
+
+
+### 16/12/2026 – Thanh toán, xuất bảng lương và nhật ký quyền
+
+- Phase 3, TC_TT_024. Khi có IPN hợp lệ, kiểm tra lại điều kiện máy trước khi cấp lượt. Nếu máy chưa sẵn sàng, lưu giao dịch đã trả và bất thường để đối soát. Kiosk hiển thị mã đơn và hướng dẫn liên hệ nhân viên, không tiếp tục thanh toán. Đã thử IPN lặp và yêu cầu thử lại sau khi máy về sẵn sàng.
+- Phase 6, TC_LUONG_022. Chủ cửa hàng và quản lý xuất CSV UTF-8 theo cơ sở và tháng kết thúc kỳ, chỉ gồm lương đã duyệt. Đã kiểm tra tải trên trình duyệt, lọc kỳ và trạng thái, đối chiếu 80 giờ nhân 25.000 đ cộng 500.000 đ thành 2.500.000 đ và từ chối nhân viên.
+- Phase 2, TC_TK_017 và TC_TK_018. Ghi thay đổi khóa toàn hệ thống và hỗ trợ ảnh vào operational_audit_logs. Chủ cửa hàng xem 100 thay đổi gần nhất theo cơ sở. Đã thử khóa, mở khóa, bật, tắt, thao tác lặp và quyền truy cập khác cơ sở.
+- Đã tạo migration 014_payment_and_account_audit.sql, đóng gói lại database/install.sql và cập nhật README. Bộ phase8.cjs đạt 16/16, phase5-db.cjs --install đạt trên PGlite. Chỉ dùng dữ liệu giả lập cục bộ. Chưa chạy SQL trên Supabase thật và không thay đổi file Excel.

@@ -524,6 +524,15 @@ final class Phase5FixtureClient extends SupabaseClient
             return ['ok' => true, 'branch_id' => $newId];
         }
 
+        if ($fn === 'account_change_history') {
+            $this->requireRole($state, $email, $site, ['owner']);
+            return [
+                ['recorded_at'=>'2026-11-01T00:00:00Z','actor'=>$email,'employee'=>'staff5@example.invalid',
+                 'action'=>'employee_lock','current_value'=>true],
+                ['recorded_at'=>'2026-10-31T00:00:00Z','actor'=>$email,'employee'=>'staff5@example.invalid',
+                 'action'=>'photo_support','current_value'=>false],
+            ];
+        }
         if ($fn === 'branch_accounts_with_support') {
             $this->requireRole($state, $email, $site, ['owner']);
             $out = [];
@@ -967,9 +976,25 @@ final class Phase5FixtureClient extends SupabaseClient
             return [];
         }
         if ($fn === 'workforce_summary') {
-            return ['employees'=>[['id'=>'demo','email'=>'staff@example.invalid']], 'shifts'=>$state['test_shifts'] ?? [], 'payroll'=>[]];
+            $period = ['user_id'=>'demo','period_start'=>'2026-11-01','period_end'=>'2026-11-30',
+                'hours'=>80,'hourly_vnd'=>25000,'base_vnd'=>0,'bonus_vnd'=>500000,'status'=>'approved'];
+            return ['employees'=>[['id'=>'demo','email'=>'staff@example.invalid','name'=>'Nguyễn An','code'=>'=TEST']],
+                'shifts'=>$state['test_shifts'] ?? [], 'payroll'=>[
+                    $period, ['period_start'=>'2026-10-01','period_end'=>'2026-10-31'] + $period,
+                    ['status'=>'returned','bonus_vnd'=>111] + $period,
+                ]];
+        }
+        if ($fn === 'managed_revenue_report') {
+            $this->requireRole($state, $email, $site, ['owner', 'manager']);
+            return ['total'=>150000, 'count'=>2, 'branches'=>[
+                ['id'=>$site,'name'=>'Cơ sở A','count'=>1,'total'=>80000],
+                ['id'=>'00000000-0000-4000-8000-000000000011','name'=>'Cơ sở B','count'=>1,'total'=>70000],
+            ]];
         }
         if ($fn === 'finance_report') {
+            if (str_starts_with($p['starts'], '2010-')) {
+                return ['count'=>0,'total'=>0,'anomalies'=>0,'can_close'=>true];
+            }
             return [
                 'count'=>1, 'total'=>80000, 'can_close'=>true,
                 'anomalies'=>1, 'issues'=>[[
@@ -980,10 +1005,12 @@ final class Phase5FixtureClient extends SupabaseClient
             ];
         }
         if ($fn === 'close_revenue') {
-            if (isset($p['declared']) || empty($p['reason'])) throw new RuntimeException('Invalid closing data');
+            if (array_key_exists('declared', $p) || array_key_exists('reason', $p) || $p['expected_count'] !== 1) throw new RuntimeException('Invalid closing data');
+            if ($p['expected_total'] !== 80000) throw new RuntimeException('Revenue report changed');
             $state['finance_closures'] = [[
+                'transaction_count'=>1, 'closed_by_name'=>'Nguyễn An', 'closed_at'=>gmdate('c'),
                 'id'=>'test-closure', 'starts_at'=>$p['starts'], 'ends_at'=>$p['ends'],
-                'paid_total_vnd'=>80000, 'note'=>$p['reason'],
+                'paid_total_vnd'=>80000,
             ]];
             return [];
         }

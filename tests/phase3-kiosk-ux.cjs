@@ -109,6 +109,20 @@ async function run() {
             const statusBefore = await (await context.request.get(`${origin}/api/kiosk/order-status.php?order_code=${orderCode}`)).json();
             const merchantRef = statusBefore.attempt.merchant_reference;
 
+            if (mode === 'review') {
+                await page.route('**/api/kiosk/order-status.php?*', route => route.fulfill({
+                    json:{ok:true,order_status:'paid',session:null,reconciliation_required:true}
+                }));
+                await page.locator('#check-payment').click();
+                await page.locator('#finish-review').waitFor({timeout:4000});
+                const text=await page.locator('body').innerText();
+                assert.ok(text.includes(orderCode) && text.includes(merchantRef));
+                assert.match(text,/không thanh toán lại/);
+                assert.equal(await page.locator('#payment-qr,#retry-payment,#start-capture-now').count(),0);
+                assert.ok(await page.locator('#back-button').isDisabled());
+                await page.close();
+                return;
+            }
             let statusPollsAfterPaid = 0;
             page.on('request', (req) => {
                 if (req.url().includes('/api/kiosk/order-status.php') && statusPollsAfterPaid >= 0) {
@@ -158,6 +172,7 @@ async function run() {
 
         await runPaymentFlow('click');
         await runPaymentFlow('auto');
+        await runPaymentFlow('review');
         console.log('PASS Phase 3 Kiosk post-payment UX: no popup, QR replaced on paid, amount shown, no visible counter, button click & 5s auto-advance, timers stopped');
     } finally {
         await browser?.close();

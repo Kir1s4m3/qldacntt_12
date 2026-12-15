@@ -109,6 +109,24 @@ async function run() {
         const owner2 = await loginAs(origin2, '/admin.php', 'owner5@example.invalid');
         const manager = await loginAs(origin1, '/admin.php', 'manager5@example.invalid');
 
+        const exportMonth = (session,month,route='/admin.php') => call(origin1,route,{
+            method:'POST',cookie:session.cookie,form:{csrf:session.csrf,branch:branchA,page:'operations',
+                action:'export_payroll', payroll_month:month}
+        });
+        for (const session of [owner1,manager]) {
+            const file = await exportMonth(session,'2026-11');
+            assert.match(file.headers.get('content-type'),/text\/csv/);
+            assert.match(file.headers.get('content-disposition'),/bang-luong-2026-11.csv/);
+            const lines=file.text.trim().split(/\r?\n/);
+            assert.equal(lines.length,2);
+            assert.match(lines[1],/'=TEST,"Nguyễn An",2026-11-01,2026-11-30,80,0,25000,500000,2500000,"Đã duyệt"/);
+        }
+        assert.match((await exportMonth(owner1,'2026-09')).text,/chưa có bảng lương được duyệt/);
+        assert.match((await exportMonth(owner1,'2026-13')).text,/Hãy chọn tháng/);
+        const accounts = await call(origin1,'/admin.php?page=accounts&branch='+branchA,{cookie:owner1.cookie});
+        assert.match(accounts.text,/Khóa tài khoản/);
+        assert.match(accounts.text,/Tắt hỗ trợ ảnh/);
+
         // Manager CANNOT call upsert_inventory_item (403); CAN call upsert_branch_inventory_config
         const mgrGlobalDeny = await call(origin1, '/admin.php', {
             method: 'POST', cookie: manager.cookie,
@@ -121,6 +139,16 @@ async function run() {
         });
         assert.match(mgrBranchCfg.text, /Đã cập nhật cấu hình tồn kho cơ sở/);
 
+        for (const reason of ['receipt','usage']) {
+            for (const quantity of ['-5','0','abc','2.5','']) {
+                const invalid = await call(origin1, '/admin.php', {
+                    method: 'POST', cookie: owner1.cookie,
+                    form: { csrf: owner1.csrf, branch: branchA, page: 'inventory', action: 'record_stock_movement',
+                        item_id: itemPaper, reason, direction: reason === 'receipt' ? 'in' : 'out', quantity },
+                });
+                assert.match(invalid.text, /Số lượng phải là số nguyên dương/);
+            }
+        }
         const [mv1, mv2] = await Promise.all([
             call(origin1, '/admin.php', {
                 method: 'POST', cookie: owner1.cookie,
@@ -187,6 +215,7 @@ async function run() {
 
         // 3. UC04 Incident lifecycle over HTTP & Staff/Technician RBAC
         const staff = await loginAs(origin1, '/staff.php', 'staff5@example.invalid');
+        assert.equal((await exportMonth(staff,'2026-11','/staff.php')).status,403);
         const tech = await loginAs(origin1, '/staff.php', 'tech5@example.invalid');
 
         // Staff opens incident on K02

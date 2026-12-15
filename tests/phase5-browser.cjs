@@ -69,6 +69,12 @@ async function run() {
         }
 
         await page.locator('a.nav-item', { hasText: 'Ca làm & tiền lương' }).click();
+        await page.locator('[name=payroll_month]').fill('2026-11');
+        const csv = page.waitForEvent('download',{timeout:5000});
+        await page.getByRole('button',{name:/Xuất bảng lương/}).click();
+        const file = await csv;
+        assert.equal(file.suggestedFilename(),'bang-luong-2026-11.csv');
+        assert.match(fs.readFileSync(await file.path(),'utf8'),/2500000,"Đã duyệt"/);
         const shift = page.locator('form:has([name=shift_slot])');
         assert.equal(await shift.locator('[type=datetime-local],[type=time]').count(), 0);
         await shift.locator('[name=work_date]').fill('2026-12-22');
@@ -102,11 +108,31 @@ async function run() {
         assert.equal(await demo.locator('[name=shift_slot]').inputValue(),'afternoon');
         await demo.close();
         await page.locator('a.nav-item', { hasText: 'Đối soát & chốt ca' }).click();
-        assert.equal(await page.locator('[name=declared]').count(), 0);
+        await page.locator('[name=scope]').selectOption('all');
+        await page.getByRole('button',{name:'Xem báo cáo'}).click();
+        assert.match(await page.locator('.revenue-summary').innerText(), /150.000/);
+        assert.match(await page.locator('.work-finance-page').innerText(), /70.000/);
+        assert.equal(await page.locator('[name=declared]').count(),0);
+        await page.getByRole('link',{name:'Cơ sở A',exact:true}).click();
+        await page.locator('[name=starts][type=datetime-local]').fill('2010-01-03T08:00');
+        await page.locator('[name=ends][type=datetime-local]').fill('2010-01-03T12:00');
+        await page.getByRole('button',{name:'Xem báo cáo'}).click();
+        assert.match(await page.locator('.work-finance-page').innerText(), /Không có giao dịch/);
+        const closeForm = page.locator('[data-close-shift]');
+        assert.equal(await closeForm.locator('input:not([type=hidden]), textarea').count(),0);
+        await page.locator('a.nav-item', { hasText: 'Đối soát & chốt ca' }).click();
         assert.match(await page.locator('.work-finance-page').innerText(), /REF-001/);
-        assert.equal(await page.locator('[name=reason]').evaluate(el => el.required), true);
-        await page.locator('[name=reason]').fill('Đã ghi nhận sự cố');
+        assert.equal(await closeForm.locator('input:not([type=hidden]), textarea').count(),0);
+        await page.locator('[name=expected_total]').evaluate(el=>el.value='70000');
         await page.getByRole('button',{name:'Xác nhận chốt ca'}).click();
+        assert.match(await page.locator('body').innerText(), /Giao dịch đã thay đổi/);
+        assert.equal(await page.locator('.closed-shift').count(),0);
+        await page.getByRole('button',{name:'Xác nhận chốt ca'}).click();
+        const receipt = await page.locator('.closed-shift').innerText();
+        assert.match(receipt,/Nguyễn An/);
+        assert.match(receipt,/1 giao dịch thành công/);
+        assert.doesNotMatch(receipt,/Thực thu/);
+        assert.match(receipt,/Doanh thu đã chốt 80.000/);
         const review = page.locator('form[data-reconcile]');
         await review.locator('[name=vnpay_total]').fill('80000');
         assert.equal(await review.locator('[name=reason]').isVisible(),false);

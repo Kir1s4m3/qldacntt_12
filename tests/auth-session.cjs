@@ -41,7 +41,7 @@ async function run() {
         const finance = (await send('/staff.php?page=finance')).html;
         assert.match(finance,/1 giao dịch đã thanh toán/);
         assert.match(finance,/Xác nhận chốt ca/);
-        assert.doesNotMatch(finance,/name="(declared|reason|vnpay_total)"/);
+        assert.doesNotMatch(finance,/name="(scope|declared|reason|vnpay_total)"/);
         assert.equal((await send('/staff.php?page=finance',{action:'reconcile_revenue',csrf:csrf(staff.html)})).status,403);
         assert.equal((await send('/staff.php?page=operations',{action:'review_payroll',csrf:csrf(staff.html)})).status,403);
         assert.equal((await send('/admin.php')).status,403);

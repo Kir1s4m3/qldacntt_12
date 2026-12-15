@@ -34,8 +34,10 @@ final class AccessController
         $membership = null;
         $branches = [];
         $accounts = [];
+        $accountHistory = [];
         $sections = [];
         $workforce = $finance = [];
+        $allBranches = false;
         $shiftSlots = ShiftSchedule::SLOTS;
         $kiosks = [];
         $opsBooths = [];
@@ -83,7 +85,7 @@ final class AccessController
 
         $ownerOnlyActions = ['account', 'lock', 'unlock', 'update_package_price', 'set_photo_support', 'upsert_branch', 'upsert_inventory_item'];
         $managerAdminActions = [
-            'booth_status', 'issue_kiosk_token', 'revoke_kiosk_token',
+            'export_payroll', 'booth_status', 'issue_kiosk_token', 'revoke_kiosk_token',
             'release_booth_session', 'upsert_booth', 'upsert_branch_inventory_config', 'delete_media_asset',
         ];
         $techManagerActions = [
@@ -197,6 +199,15 @@ final class AccessController
 
                 // Perform POST action wrapped cleanly so domain exceptions report gracefully without wiping GET data.
                 try {
+                    if ($action === 'export_payroll') {
+                        $month = $_POST['payroll_month'] ?? '';
+                        PayrollCsv::download(
+                            $client->rpc('workforce_summary', $token, ['site'=>$site]),
+                            array_column($branches, 'name', 'id')[$site] ?? $site,
+                            is_string($month) ? $month : ''
+                        );
+                        return true;
+                    }
                     $workActions = [
                         'save_staff_profile' => ['employee','code','full_name'],
                         'schedule_shift' => ['employee','work_date','shift_slot'],
@@ -204,7 +215,7 @@ final class AccessController
                         'assign_salary_policy' => ['employee','effective','base','hourly','criterion','bonus'],
                         'prepare_payroll' => ['employee','first_day','last_day','kpi_met'],
                         'review_payroll' => ['entry','approve','note'],
-                        'close_revenue' => ['starts','ends','reason'],
+                        'close_revenue' => ['starts','ends','expected_total','expected_count'],
                         'reconcile_revenue' => ['closure','vnpay_total','reason'],
                     ];
                     if (isset($workActions[$action])) {
@@ -214,6 +225,9 @@ final class AccessController
                             if (!is_string($value)) throw new InvalidArgumentException('Giá trị không hợp lệ.');
                             if (in_array($field, ['starts','ends'], true)) {
                                 $value = self::localTimestamp($value);
+                            } elseif (in_array($field, ['expected_total','expected_count'], true)) {
+                                $value = filter_var($value, FILTER_VALIDATE_INT, ['options'=>['min_range'=>0]]);
+                                if ($value === false) throw new InvalidArgumentException('Dữ liệu báo cáo không hợp lệ. Hãy tải lại trước khi chốt ca.');
                             } elseif ($field === 'vnpay_total') {
                                 $value = filter_var($value, FILTER_VALIDATE_INT, ['options'=>['min_range'=>0]]);
                                 if ($value === false) throw new InvalidArgumentException('Số tiền trên báo cáo VNPay phải là số nguyên không âm.');
@@ -534,20 +548,26 @@ final class AccessController
                             http_response_code(403);
                             throw new RuntimeException('Access denied', 403);
                         }
-                        $qty = (int) ($_POST['quantity'] ?? 0);
+                        $qty = filter_var($_POST['quantity'] ?? '', FILTER_VALIDATE_INT,
+                            ['options'=>['min_range'=>1, 'max_range'=>2147483647]]);
+                        if ($qty === false) {
+                            throw new InvalidArgumentException('Số lượng phải là số nguyên dương.');
+                        }
                         $direction = (string) ($_POST['direction'] ?? 'out');
                         $delta = 0;
                         $damagedDelta = 0;
                         if ($reason === 'receipt') {
-                            $delta = abs($qty);
+                            $delta = $qty;
                         } elseif ($reason === 'usage') {
-                            $delta = -abs($qty);
+                            $delta = -$qty;
                         } elseif ($reason === 'damaged') {
-                            $damagedDelta = abs($qty);
-                            $delta = -abs($qty);
+                            $damagedDelta = $qty;
+                            $delta = -$qty;
                         } else {
-                            $delta = $direction === 'in' ? abs($qty) : ($direction === 'out' ? -abs($qty) : (int) ($_POST['delta'] ?? 0));
-                            $damagedDelta = (int) ($_POST['damaged_delta'] ?? 0);
+                            if (!in_array($direction, ['in','out'], true)) {
+                                throw new InvalidArgumentException('Hãy chọn chiều tăng hoặc giảm.');
+                            }
+                            $delta = $direction === 'in' ? $qty : -$qty;
                         }
                         $client->rpc('record_stock_movement', $token, [
                             'site' => $site,
@@ -751,7 +771,9 @@ final class AccessController
                     $today = new DateTimeImmutable('today', new DateTimeZone('Asia/Ho_Chi_Minh'));
                     $from = is_string($_GET['starts'] ?? null) ? $_GET['starts'] : $today->format('Y-m-d\T00:00');
                     $until = is_string($_GET['ends'] ?? null) ? $_GET['ends'] : $today->modify('+1 day')->format('Y-m-d\T00:00');
-                    $finance = $client->rpc('finance_report', $token, ['site'=>$site,
+                    $allBranches = in_array($role, ['owner','manager'], true) && ($_GET['scope'] ?? '') === 'all';
+                    $report = $allBranches ? 'managed_revenue_report' : 'finance_report';
+                    $finance = $client->rpc($report, $token, ['site'=>$site,
                         'starts'=>self::localTimestamp($from), 'ends'=>self::localTimestamp($until)]);
                 }
                 if ($admin && $role === 'owner') {
@@ -760,6 +782,10 @@ final class AccessController
                     } catch (Throwable $ignored) {
                         $accounts = $client->branchAccounts($token, $site);
                     }
+                }
+
+                if ($page === 'accounts' && $admin && $role === 'owner') {
+                    $accountHistory = $client->rpc('account_change_history', $token, ['site'=>$site]);
                 }
 
                 // Phase 2 compatibility / Phase 6 shift preview.
@@ -1014,7 +1040,8 @@ final class AccessController
             'Payroll overlap or frozen'=>'Kỳ lương bị trùng hoặc đã gửi duyệt.',
             'Split period'=>'Hãy tách kỳ tại ngày thay đổi chính sách.',
             'Return reason required'=>'Nhập lý do trả lại bảng lương.',
-            'Payment issue reason required'=>'Ca có giao dịch bất thường. Kiểm tra danh sách và nhập giải trình trước khi chốt.',
+            'Revenue report changed'=>'Giao dịch đã thay đổi. Hãy kiểm tra số liệu mới và xác nhận lại trước khi chốt.',
+            'Invalid interval'=>'Thời điểm kết thúc phải sau thời điểm bắt đầu.',
             'Discrepancy reason required'=>'Cần giải trình khi tổng tiền trên VNPay khác doanh thu đã chốt.',
             'Shift not assigned'=>'Hãy chọn đúng thời gian ca được phân công.',
             'Already reconciled'=>'Ca này đã được đối soát.',

@@ -12,7 +12,7 @@ Nếu dùng chung dự án Supabase đã cấu hình, bỏ qua phần này.
 
 1. Trên GitHub, mở **[database/install.sql](database/install.sql)** rồi chọn **Download raw file**. Nếu đã tải mã nguồn, dùng ngay tệp trong thư mục `database`.
 2. Trong **dự án Supabase mới**, mở **SQL Editor → New query**. Mở tệp vừa tải bằng trình soạn thảo văn bản, sao chép toàn bộ nội dung vào truy vấn rồi bấm **Run** một lần.
-3. Kiểm tra kết quả có dòng **DEMO | K02**. Tệp đã bao gồm cấu trúc bảng, phân quyền, dữ liệu mẫu và các migration 001–011. Không chạy thêm migration hay tệp rollback trên bản cài mới.
+3. Kiểm tra kết quả có dòng **DEMO | K02**. Tệp đã bao gồm cấu trúc bảng, phân quyền, dữ liệu mẫu và các migration 001–014. Không chạy thêm migration hay tệp rollback trên bản cài mới.
 
 ### Tạo tài khoản chủ đầu tiên cho dự án mới
 
@@ -35,15 +35,35 @@ Khi kết quả là `owner`, tiếp tục bước 1 với thông tin Supabase c�
 
 ### Cập nhật dự án đã cài PhotoRain
 
-Nếu cơ sở dữ liệu đã có PhotoRain, chỉ áp dụng các tệp còn thiếu trong [database/migrations](database/migrations/) theo thứ tự số. Nếu đã chạy đến 010, chạy [011_shift_reconciliation.sql](database/migrations/011_shift_reconciliation.sql). Cập nhật ứng dụng cùng lúc vì hàm chốt ca đã bỏ tham số thực thu.
+Nếu cơ sở dữ liệu đã có PhotoRain, chỉ áp dụng các tệp còn thiếu trong [database/migrations](database/migrations/) theo thứ tự số. Cập nhật mã PHP cùng lúc với các migration sau.
 
-Nếu đã áp dụng migration 012 của bản cũ, chạy [rollback_resume_print.sql](database/rollback_resume_print.sql) để gỡ hàm in thủ công. Lịch sử in và số lượng vật tư được giữ nguyên.
+| Đã áp dụng đến | Các tệp cần chạy theo thứ tự |
+| --- | --- |
+| 011 | [012_revenue_controls.sql](database/migrations/012_revenue_controls.sql), [013_close_paid_transactions.sql](database/migrations/013_close_paid_transactions.sql), [014_payment_and_account_audit.sql](database/migrations/014_payment_and_account_audit.sql) |
+| 012_revenue_controls | [013_close_paid_transactions.sql](database/migrations/013_close_paid_transactions.sql), [014_payment_and_account_audit.sql](database/migrations/014_payment_and_account_audit.sql) |
+| 013 | [014_payment_and_account_audit.sql](database/migrations/014_payment_and_account_audit.sql) |
+
+Tệp `012_resume_print.sql` của bản cũ khác với `012_revenue_controls.sql`. Nếu đã cài hàm in thủ công cũ và chưa gỡ, chạy [rollback_resume_print.sql](database/rollback_resume_print.sql) rồi áp dụng các migration còn thiếu ở trên.
 
 ### Đối soát và chốt ca
 
-Trong **Đối soát & chốt ca**, nhân viên mở **Ca đã kết thúc của tôi** và chọn ca làm. Hệ thống cộng các giao dịch thanh toán thành công trong khoảng đã chọn, tính từ giờ bắt đầu đến ngay trước giờ kết thúc. Kiểm tra cảnh báo, ghi giải trình nếu có bất thường chưa xử lý rồi chọn **Xác nhận chốt ca**.
+Trong **Đối soát & chốt ca**, nhân viên mở **Ca đã kết thúc của tôi** và chọn ca làm. Hệ thống cộng các giao dịch thanh toán thành công trong khoảng đã chọn, tính từ giờ bắt đầu đến ngay trước giờ kết thúc. Kiểm tra số liệu rồi nhấn **Xác nhận chốt ca**. Nhân viên không cần nhập tiền hoặc giải trình khi chốt. Cảnh báo giao dịch bất thường vẫn hiển thị để theo dõi. Nếu tổng tiền hoặc số giao dịch thay đổi, hệ thống từ chối lưu và tải lại báo cáo để bạn kiểm tra trước khi chốt lại.
+
+Chủ cửa hàng và quản lý có thể chọn phạm vi **Toàn cửa hàng** rồi nhấn **Xem báo cáo**. Tổng chỉ bao gồm các cơ sở tài khoản đang được phép quản lý. Nhấn tên cơ sở để xem chi tiết trong cùng khoảng thời gian.
 
 Chủ cơ sở hoặc quản lý mở **Ca đã chốt**, nhập tổng tiền từ báo cáo VNPay cùng cơ sở và khoảng thời gian. Nếu số tiền khác doanh thu đã chốt, cần giải trình trước khi xác nhận đối soát. Mỗi ca lưu một kết quả đối soát riêng. Các khoản ghi nhận sau khi chốt được hiển thị riêng. Ứng dụng chưa tự tải báo cáo từ VNPay.
+
+### Xuất bảng lương theo tháng
+
+Chủ cửa hàng hoặc quản lý vào **Ca làm & tiền lương** tại cơ sở cần xuất. Trong mục **Bảng lương**, chọn tháng kết thúc kỳ lương rồi nhấn **Xuất bảng lương đã duyệt (CSV)**. Tệp UTF-8 chỉ chứa các kỳ đã duyệt có ngày kết thúc thuộc tháng đó. Nếu Excel không tự tách cột, nhập tệp CSV với dấu phẩy làm dấu phân cách.
+
+### Nhật ký tài khoản
+
+Chủ cửa hàng vào **Quản lý tài khoản nhân viên** để xem 100 thay đổi gần nhất tại cơ sở. Từ migration 014, mỗi lần khóa hoặc mở khóa toàn hệ thống được ghi tại các cơ sở của nhân viên. Việc bật hoặc tắt quyền hỗ trợ ảnh được ghi tại cơ sở thay đổi. Nhật ký lưu người thực hiện, nhân viên, thời điểm và thay đổi quyền. Gửi lại cùng trạng thái không tạo dòng trùng.
+
+### Thanh toán khi máy chuyển sang bảo trì
+
+Nếu máy không còn sẵn sàng khi VNPay xác nhận thanh toán, hệ thống ghi nhận khoản thu và đánh dấu đơn cần đối soát. Kiosk hiển thị mã đơn để khách liên hệ nhân viên. Không tạo lượt chụp hay yêu cầu khách thanh toán lần nữa. Nhân viên kiểm tra đơn và giao dịch bất thường trước khi xử lý. Giao dịch này không tự hoàn tiền hoặc tự cấp lượt khi máy hoạt động lại.
 
 ### In ảnh tự động trong môi trường thử nghiệm
 

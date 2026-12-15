@@ -13,7 +13,7 @@ $localInput = static fn($date) => (new DateTimeImmutable($date))
     ->setTimezone(new DateTimeZone('Asia/Ho_Chi_Minh'))->format('Y-m-d\TH:i');
 ?>
 <section class="panel">
-    <h2>Doanh thu trong ca</h2>
+    <h2><?= $allBranches ? 'Doanh thu toàn cửa hàng' : 'Doanh thu trong ca' ?></h2>
     <?php if (!empty($finance['my_shifts'])): ?>
         <details class="shift-links">
             <summary>Ca đã kết thúc của tôi</summary>
@@ -29,6 +29,14 @@ $localInput = static fn($date) => (new DateTimeImmutable($date))
     <form method="get">
         <input type="hidden" name="page" value="finance">
         <input type="hidden" name="branch" value="<?= e($site) ?>">
+        <?php if ($supervisor): ?>
+            <label class="field">Phạm vi
+                <select name="scope">
+                    <option value="branch">Cơ sở đang chọn</option>
+                    <option value="all" <?= $allBranches ? 'selected' : '' ?>>Toàn cửa hàng</option>
+                </select>
+            </label>
+        <?php endif ?>
         <label class="field">Từ <input type="datetime-local" required name="starts" value="<?= e($from ?? '') ?>"></label>
         <label class="field">Đến <input type="datetime-local" required name="ends" value="<?= e($until ?? '') ?>"></label>
         <button class="button button-outline">Xem báo cáo</button>
@@ -37,10 +45,30 @@ $localInput = static fn($date) => (new DateTimeImmutable($date))
         <div class="revenue-summary">
             <strong><?= e($money($finance['total'])) ?></strong>
             <span><?= (int)$finance['count'] ?> giao dịch đã thanh toán</span>
+            <?php if (!$allBranches): ?>
             <span class="badge <?= $finance['anomalies'] ? 'warning' : 'success' ?>">
                 <?= (int)$finance['anomalies'] ?> bất thường chưa xử lý
             </span>
+            <?php endif ?>
         </div>
+        <?php if (!$finance['count']): ?>
+            <p class="muted">Không có giao dịch đã thanh toán trong khoảng thời gian này.</p>
+        <?php endif ?>
+        <?php if ($allBranches): ?>
+            <p class="muted">Tổng của các cơ sở bạn quản lý. Chọn một cơ sở để xem giao dịch và chốt ca.</p>
+            <div class="table-scroll">
+                <table>
+                    <thead><tr><th>Cơ sở</th><th>Giao dịch đã thanh toán</th><th>Doanh thu</th></tr></thead>
+                    <tbody>
+                    <?php foreach ($finance['branches'] as $branch):
+                        $query = http_build_query(['page'=>'finance','branch'=>$branch['id'],'starts'=>$from,'ends'=>$until]); ?>
+                        <tr><td><a href="?<?= e($query) ?>"><?= e($branch['name']) ?></a></td>
+                            <td><?= (int)$branch['count'] ?></td><td><?= e($money($branch['total'])) ?></td></tr>
+                    <?php endforeach ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php else: ?>
         <?php foreach ($finance['booths'] ?? [] as $b): ?>
             <p><?= e($b['booth'].' · '.$b['count'].' giao dịch · '.$money($b['total'])) ?></p>
         <?php endforeach ?>
@@ -80,19 +108,17 @@ $localInput = static fn($date) => (new DateTimeImmutable($date))
         <?php if (!empty($finance['closures'])): ?>
             <p class="muted">Khoảng thời gian này có ca đã chốt. Xem chi tiết bên dưới.</p>
         <?php elseif (!empty($finance['can_close'])): ?>
-            <form method="post">
+            <form method="post" data-close-shift>
                 <?php $hidden('close_revenue'); ?>
                 <input type="hidden" name="starts" value="<?= e($from) ?>">
                 <input type="hidden" name="ends" value="<?= e($until) ?>">
-                <?php if ($finance['anomalies']): ?>
-                    <label class="field">Giải trình giao dịch bất thường
-                        <textarea required name="reason" placeholder="Mô tả sự cố và cách xử lý trong ca"></textarea>
-                    </label>
-                <?php endif ?>
+                <input type="hidden" name="expected_total" value="<?= (int)$finance['total'] ?>">
+                <input type="hidden" name="expected_count" value="<?= (int)$finance['count'] ?>">
                 <button class="button button-primary">Xác nhận chốt ca</button>
             </form>
         <?php else: ?>
             <p class="muted"><?= $supervisor ? 'Chỉ có thể chốt khoảng thời gian đã kết thúc.' : 'Chọn đúng giờ bắt đầu và kết thúc của ca đã làm để chốt ca.' ?></p>
+        <?php endif ?>
         <?php endif ?>
     <?php endif ?>
 </section>
@@ -102,8 +128,13 @@ $localInput = static fn($date) => (new DateTimeImmutable($date))
     <?php foreach ($finance['closures'] as $c): ?>
         <article class="closed-shift">
             <h3><?= e($time($c['starts_at']).' – '.$time($c['ends_at'])) ?></h3>
+            <p>Cơ sở · <?= e(array_column($branches, 'name', 'id')[$site] ?? $site) ?></p>
+            <p>Người chốt · <?= e($c['closed_by_name'] ?? $c['closed_by']) ?>
+                <?php if (!empty($c['closed_at'])): ?> · <?= e($time($c['closed_at'])) ?><?php endif ?>
+                · <?= isset($c['transaction_count']) ? (int)$c['transaction_count'] : '—' ?> giao dịch thành công
+            </p>
             <p>Doanh thu đã chốt <strong><?= e($money($c['paid_total_vnd'])) ?></strong>
-                <?php if (isset($c['declared_vnd'])): ?> · Thực thu đã nhập trước đây <?= e($money($c['declared_vnd'])) ?><?php endif ?>
+                <?php if (isset($c['declared_vnd'])): ?> · Thực thu <?= e($money($c['declared_vnd'])) ?><?php endif ?>
             </p>
             <?php if (!empty($c['note'])): ?><p>Ghi chú ca · <?= e($c['note']) ?></p><?php endif ?>
             <?php if (!empty($c['unrecorded_vnd'])): ?>

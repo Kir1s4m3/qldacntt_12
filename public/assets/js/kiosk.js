@@ -524,6 +524,10 @@ async function retryServerPayment() {
             toast(data.message || 'Không thể tạo lại mã thanh toán.');
             return;
         }
+        if (data.already_paid && !data.session?.code) {
+            markPaidForReview();
+            return;
+        }
         if (data.already_paid && data.session?.code) {
             stopTimers();
             state.paid = true;
@@ -576,8 +580,16 @@ async function persistLocalSessionMeta(stepOverride = state.step, backgroundReco
     }
 }
 
+function markPaidForReview() {
+    stopTimers();
+    state.paymentState = 'paid';
+    state.sessionCode = null;
+    state.paid = false;
+}
+
 async function checkOrderStatusOnce() {
     if (!state.order || state.step !== 3 || state.paymentState === 'paid') return;
+    const order = state.order;
     try {
         const url = `api/kiosk/order-status.php?order_code=${encodeURIComponent(state.order.order_code)}`;
         const response = await fetch(url, { cache: 'no-store' });
@@ -585,6 +597,12 @@ async function checkOrderStatusOnce() {
         const data = await response.json();
         if (!data.ok) return;
 
+        if (state.order !== order || state.step !== 3 || state.paymentState === 'paid') return;
+        if (data.order_status === 'paid' && !data.session?.code) {
+            markPaidForReview();
+            render();
+            return;
+        }
         if (data.order_status === 'paid' && data.session?.code) {
             stopTimers();
             state.paid = true;
@@ -709,6 +727,18 @@ function paymentScreen() {
     }
 
     const order = state.order;
+    if (state.paymentState === 'paid' && !state.sessionCode) {
+        content.innerHTML = heading('04', 'Đã nhận thanh toán.', 'Chưa thể cấp lượt chụp. Vui lòng liên hệ nhân viên và không thanh toán lại.') +
+            `<div class="payment-panel" role="status">
+                <h2>${money(order.amount_vnd)}</h2>
+                <p>Mã đơn <strong>${e(order.order_code)}</strong></p>
+                <p>Mã giao dịch <strong>${e(order.merchant_reference)}</strong></p>
+                <p>Hãy đưa mã đơn này cho nhân viên để kiểm tra.</p>
+                <button class="button button-outline" id="finish-review">Về màn hình đầu</button>
+            </div>`;
+        content.querySelector('#finish-review').onclick = () => location.reload();
+        return;
+    }
     const isPaidSuccess = state.paymentState === 'paid' && Boolean(state.sessionCode);
     const canRetry = state.paymentState === 'failed' || state.paymentState === 'expired';
     content.innerHTML =
