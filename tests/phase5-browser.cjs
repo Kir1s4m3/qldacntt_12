@@ -68,6 +68,39 @@ async function run() {
             return;
         }
 
+        await page.locator('a.nav-item', { hasText: 'Ca làm & tiền lương' }).click();
+        const shift = page.locator('form:has([name=shift_slot])');
+        assert.equal(await shift.locator('[type=datetime-local],[type=time]').count(), 0);
+        await shift.locator('[name=work_date]').fill('2026-12-22');
+        await shift.locator('[name=shift_slot]').selectOption('afternoon');
+        await shift.evaluate(form => {
+            for (const name of ['starts','ends']) {
+                const input = document.createElement('input');
+                Object.assign(input, {name, type:'hidden', value:'2026-12-22T03:14'});
+                form.append(input);
+            }
+        });
+        await shift.getByRole('button',{name:'Phân ca'}).click();
+        await page.getByText('Đã phân ca cho nhân viên.').waitFor({timeout:5000});
+        const saved = JSON.parse(fs.readFileSync(stateFile,'utf8')).test_shifts[0];
+        assert.equal(saved.starts_at,'2026-12-22T14:00:00+07:00');
+        assert.equal(saved.ends_at,'2026-12-22T22:00:00+07:00');
+        const demo = await ctx.newPage();
+        await demo.goto(origin + '/demo-team');
+        await demo.locator('[data-action="add-shift"]').click({timeout:5000});
+        await demo.locator('[name="name"]').selectOption('Nguyễn Minh Anh');
+        await demo.locator('[name="date"]').fill('2026-10-08');
+        await demo.locator('[name=shift_slot]').selectOption('morning');
+        await demo.locator('#save-button').click();
+        assert.match(await demo.locator('#form-error').innerText(), /trùng thời gian/);
+        await demo.locator('[name=shift_slot]').selectOption('afternoon');
+        await demo.locator('#save-button').click();
+        await demo.locator('#edit-dialog').waitFor({state:'hidden',timeout:5000});
+        const added = demo.locator('tbody tr').filter({hasText:'Nguyễn Minh Anh'}).filter({hasText:'2026-10-08'}).filter({hasText:'14:00 – 22:00'});
+        assert.equal(await added.count(),1);
+        await added.getByText('Sửa ca').click();
+        assert.equal(await demo.locator('[name=shift_slot]').inputValue(),'afternoon');
+        await demo.close();
         await page.locator('a.nav-item', { hasText: 'Đối soát & chốt ca' }).click();
         assert.equal(await page.locator('[name=declared]').count(), 0);
         assert.match(await page.locator('.work-finance-page').innerText(), /REF-001/);

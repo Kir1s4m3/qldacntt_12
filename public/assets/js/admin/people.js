@@ -167,6 +167,8 @@ function minutes(time) {
 }
 function editShift(row = null) {
     const employees = [...new Set(store.data.accounts.map((item) => item.name))];
+    const slots = Object.entries(store.shiftSlots);
+    const selected = slots.find(([, slot]) => slot.start === row?.start && slot.end === row?.end);
     openForm(
         row ? 'Điều chỉnh ca làm' : 'Xếp ca mới',
         [
@@ -179,14 +181,18 @@ function editShift(row = null) {
             },
             branchField(row?.branch),
             { name: 'date', label: 'Ngày làm', type: 'date', value: row?.date || '2026-10-08' },
-            { name: 'start', label: 'Bắt đầu ca', type: 'time', value: row?.start || '08:00' },
-            { name: 'end', label: 'Kết thúc ca', type: 'time', value: row?.end || '14:00' },
+            {
+                name: 'shift_slot', label: 'Ca làm', type: 'select', value: selected?.[0] || '',
+                options: [['', 'Chọn ca làm'], ...slots.map(([key, slot]) =>
+                    [key, `${slot.label} · ${slot.start} – ${slot.end}`])],
+            },
         ],
         (values) => {
-            if (values.end <= values.start)
-                throw new Error(
-                    'Giờ kết thúc phải sau giờ bắt đầu. Bản mẫu chưa hỗ trợ ca qua đêm.'
-                );
+            const slot = store.shiftSlots[values.shift_slot];
+            if (!slot) throw new Error('Vui lòng chọn ca làm hợp lệ.');
+            values.start = slot.start;
+            values.end = slot.end;
+            delete values.shift_slot;
             if (
                 store.data.shifts.some(
                     (item) =>

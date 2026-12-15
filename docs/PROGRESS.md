@@ -58,6 +58,20 @@ Các bài kiểm thử dùng PGlite tuần tự và PHP HTTP với Supabase gi�
 
 ## 4. Thay đổi nghiệp vụ & CSDL cần cập nhật vào PTTKHT và QLDA cuối kỳ
 
+### Phân ca cố định
+
+Ứng dụng chính và bản demo dùng chung hai khung giờ theo Hình 32 của PTTKHT, ca sáng 08:00–14:00 và ca chiều 14:00–22:00. Máy chủ PHP xác định hai mốc giờ theo ngày và mã ca. Không sửa lịch cũ, cấu trúc bảng hay hàm PostgreSQL. Đã kiểm tra trên Edge với dịch vụ giả lập và PGlite, gồm ca trùng, ca liền nhau, chấm công, lương và đối soát.
+
+| Vị trí trong PTTKHT | Nội dung đề nghị cập nhật |
+| --- | --- |
+| 2.1.11, Bảng 13, HĐ3–HĐ4 | Chọn nhân viên, ngày làm và ca cố định. Nếu trùng lịch tại một trong hai cơ sở, chọn lại ngày hoặc ca. |
+| 2.2.11, Hình 11 | Đổi bước đầu của quản lý thành “Chọn nhân viên, ngày làm và ca cố định”. |
+| 2.3.5, Bảng 18 | Thay nhập hai mốc giờ bằng chọn ngày và ca. Hệ thống xác định giờ theo ca, từ chối ngày hoặc mã ca không hợp lệ và kiểm tra trùng lịch. |
+
+Hình 32 đã minh họa đúng hai khung giờ. Bảng 56 vẫn lưu `starts_at` và `ends_at`. QLDA mục 2.5.2 và 5.1.1 vẫn bao quát chức năng chia ca. Hai tệp Word gốc được giữ nguyên.
+
+### Các thay đổi trước đó
+
 Không sửa trực tiếp hai tệp DOCX trong Phase 4; bổ sung các điểm cần cập nhật vào tài liệu cuối kỳ:
 
 1. **Định danh Kiosk (`kiosk_tokens` + cookie `HttpOnly`):** Thay cho việc chọn phòng trực tiếp trên giao diện khách, mỗi máy chụp được Owner/Manager cấp mã kích hoạt một lần lưu dạng SHA-256 hash trong `kiosk_tokens` và gắn cookie `HttpOnly` trên trình duyệt Kiosk; máy bảo trì/tạm khóa hoặc đang có lượt `granted`/`capturing` bị từ chối tạo đơn.
@@ -193,3 +207,9 @@ Không sửa trực tiếp hai tệp DOCX trong Phase 4; bổ sung các điểm 
 - Cân lại thẻ Tổng quan, bộ lọc và thẻ phòng chụp, hai bảng kho và biểu mẫu lương. Bo tròn ô chọn và danh sách mở trên trình duyệt hỗ trợ giao diện chọn tùy chỉnh.
 - Theo 5 ảnh chụp ngày 15/12, đã bo viền phần kiểm tra máy, thêm khoảng đệm cho biểu mẫu thiết bị và danh mục kho. Nút gửi phiếu và lưu phân quyền đứng trước ô tích. Màn hình hẹp xếp nút trên ô tích. URL CSS có phiên bản theo thời điểm sửa tệp để hạn chế dùng lại kiểu hiển thị cũ.
 - Đã kiểm tra trên Edge với dữ liệu giả lập. Lệnh `node tests/phase5-browser.cjs --layout` kiểm tra 11 trang quản lý ở 1920, 1440, 1280, 1024, 768 và 390 px, gồm vị trí nút, khoảng trống bên phải và độ bo góc ô chọn. Các bài kiểm thử trình duyệt Phase 4 và Phase 5 kiểm tra thư viện ảnh và thao tác quản trị.
+
+## Phase 8 · Đồng bộ tài liệu QLDA theo chuẩn PTTKHT (15/12/2026)
+
+- Đã rà soát đối chiếu với `docs/PLAN.md` và cập nhật `docs/QLDA (đã chỉnh theo PTTKHT).docx` lấy `docs/PTTKHT_Nhom12.docx` làm chuẩn (giữ nguyên `docs/PTTKHT_Nhom12.docx` và giữ nguyên sơ đồ tổ chức Hình 9 theo yêu cầu).
+- Xử lý đồng bộ toàn bộ các điểm nhận xét (mục 2–9): tách rõ quyền `photo_support` của nhân viên trực ca khỏi kho tư liệu truyền thông của Media (`frame`, phông nền, sticker; đổi đầu việc `4.3.3` và hạng mục chi phí tương ứng); chuẩn hóa quyền khóa tài khoản thuộc Chủ cửa hàng và thiết lập chính sách lương trên hệ thống thuộc Quản lý (Chủ cửa hàng duyệt bảng lương); loại bỏ cấp lượt chụp thủ công và mốc "3 lần lỗi", đồng bộ luồng IPN và đối soát chốt ca QR (`R08`); làm rõ ngày phỏng vấn `05/09/2026` (nhóm phỏng vấn Uyên, Ngọc, Châu) với kế hoạch tổng hợp/xác nhận yêu cầu `2.1.1` ngày `10–13/10/2026`; bổ sung truy vết `R14–R17`, chỉnh `2.3.2` thành *Xây dựng kịch bản Use Case* và cập nhật phạm vi giao diện Chương 3; hợp nhất nhóm WBS `4.6` vào `4.5` thành 5 nhánh `4.1–4.5` khớp 5 module (`61` đầu việc lá, `77.5` ngày công); chuẩn hóa vai trò *nhân viên trực ca* và tên đề tài.
+- Vẽ lại sơ đồ WBS (`image8.png`) theo cấu trúc 5 nhánh `4.1–4.5`, cập nhật nhãn trên ảnh PDM/Gantt (`image9.png`–`image15.png`), chuẩn hóa đánh số `Hình 5` và bật `updateFields` trong `word/settings.xml`.

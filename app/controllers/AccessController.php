@@ -36,6 +36,7 @@ final class AccessController
         $accounts = [];
         $sections = [];
         $workforce = $finance = [];
+        $shiftSlots = ShiftSchedule::SLOTS;
         $kiosks = [];
         $opsBooths = [];
         $opsDevices = [];
@@ -198,7 +199,7 @@ final class AccessController
                 try {
                     $workActions = [
                         'save_staff_profile' => ['employee','code','full_name'],
-                        'schedule_shift' => ['employee','starts','ends'],
+                        'schedule_shift' => ['employee','work_date','shift_slot'],
                         'clock_shift' => ['shift','leaving'],
                         'assign_salary_policy' => ['employee','effective','base','hourly','criterion','bonus'],
                         'prepare_payroll' => ['employee','first_day','last_day','kpi_met'],
@@ -223,8 +224,13 @@ final class AccessController
                             }
                             $params[$field] = $value;
                         }
+                        if ($action === 'schedule_shift') {
+                            $params += ShiftSchedule::times($params['work_date'], $params['shift_slot']);
+                            unset($params['work_date'], $params['shift_slot']);
+                        }
                         $client->rpc($action, $token, $params);
                         $message = match ($action) {
+                            'schedule_shift' => 'Đã phân ca cho nhân viên.',
                             'close_revenue' => 'Đã chốt ca theo các giao dịch thanh toán thành công.',
                             'reconcile_revenue' => 'Đã lưu kết quả đối soát VNPay.',
                             default => 'Đã ghi nhận.',

@@ -22,8 +22,15 @@ $employeeField = static function () use ($employees): void { ?>
 <li><?= e($time($a['recorded_at']).' · '.$a['email'].' · '.$roles[$a['role']].' · '.($a['active']?'Có hiệu lực':'Ngừng hiệu lực')) ?></li><?php endforeach ?></ul></details></section>
 <section class="panel"><h2>Lịch làm và chấm công</h2>
 <?php if ($supervisor): ?><form method="post"><?php $hidden('schedule_shift'); $employeeField(); ?>
-<label class="field">Bắt đầu <input required type="datetime-local" name="starts"></label>
-<label class="field">Kết thúc <input required type="datetime-local" name="ends"></label>
+<label class="field">Ngày làm <input required type="date" name="work_date"></label>
+<label class="field">Ca làm
+    <select required name="shift_slot">
+        <option value="">Chọn ca làm</option>
+        <?php foreach ($shiftSlots as $key => $slot): ?>
+            <option value="<?= e($key) ?>"><?= e($slot['label'].' · '.$slot['start'].' – '.$slot['end']) ?></option>
+        <?php endforeach ?>
+    </select>
+</label>
 <button class="button button-primary">Phân ca</button></form><?php endif ?>
 <div class="table-scroll"><table><thead><tr><th>Nhân viên</th><th>Bắt đầu</th><th>Kết thúc</th><th>Giờ vào</th><th>Giờ ra</th><th>Chấm công</th></tr></thead><tbody>
 <?php foreach ($workforce['shifts'] ?? [] as $s): ?>

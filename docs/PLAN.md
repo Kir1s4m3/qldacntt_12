@@ -17,6 +17,8 @@
 
 Migration 006 bổ sung hồ sơ, lịch sử phân công từ thời điểm nâng cấp, phân ca, chấm công, chính sách lương/KPI theo nhân viên và xét duyệt lương. Quản lý gửi duyệt, chủ cửa hàng duyệt hoặc trả lại kèm lý do. Nhân viên xem lương cá nhân đã duyệt. Kiểm tra trùng ca theo nhân viên trên mọi cơ sở.
 
+Khi phân ca, chủ cửa hàng hoặc quản lý chọn nhân viên, ngày làm và ca sáng (08:00–14:00) hoặc ca chiều (14:00–22:00) theo giờ Việt Nam. Ứng dụng lấy giờ từ `ShiftSchedule::SLOTS` và gửi hai mốc thời gian cho `schedule_shift`. Hai ca liền nhau được phép. Giờ chấm công thực tế vẫn ghi riêng.
+
 Migration 007 tổng hợp các lần thanh toán thành công theo thời điểm trả tiền trong khoảng từ đầu ca đến trước cuối ca. Khi chốt, lưu từng giao dịch, số thực thu, người xác nhận và giải trình chênh lệch. Khoản thu ghi nhận muộn được hiển thị khi xem lại báo cáo. Nhân viên trực ca chỉ chốt đúng ca của mình. Chủ và quản lý chốt trong cơ sở được phân công.
 
 ## Nguyên tắc kiến trúc và bảo mật xuyên suốt

@@ -957,8 +957,17 @@ final class Phase5FixtureClient extends SupabaseClient
             return ['ok' => true, 'id' => $a['id'], 'bucket' => 'media-library', 'object_path' => $a['object_path'], 'file_name' => $a['file_name'], 'mime_type' => $a['mime_type'], 'byte_size' => $a['byte_size'], 'sha256' => $a['sha256'], 'status' => $a['status']];
         }
 
+        if ($fn === 'schedule_shift') {
+            $this->requireRole($state, $email, $site, ['owner','manager']);
+            if ($p['employee'] !== 'demo' || count($p) !== 4) throw new RuntimeException('Invalid shift');
+            $state['test_shifts'][] = [
+                'email'=>'staff@example.invalid', 'starts_at'=>$p['starts'], 'ends_at'=>$p['ends'],
+                'mine'=>false, 'clock_in'=>null, 'clock_out'=>null,
+            ];
+            return [];
+        }
         if ($fn === 'workforce_summary') {
-            return ['employees'=>[['id'=>'demo','email'=>'staff@example.invalid']], 'shifts'=>[], 'payroll'=>[]];
+            return ['employees'=>[['id'=>'demo','email'=>'staff@example.invalid']], 'shifts'=>$state['test_shifts'] ?? [], 'payroll'=>[]];
         }
         if ($fn === 'finance_report') {
             return [
@@ -1065,6 +1074,14 @@ if ($path === '/__test/fail-next') {
     exit;
 }
 
+if ($path === '/demo-team') {
+    $page = 'team';
+    $navigation = ['team'=>['Ca làm & tiền lương','users']];
+    $demo = DemoRepository::dashboard();
+    $shiftSlots = ShiftSchedule::SLOTS;
+    require dirname(__DIR__) . '/app/views/admin.php';
+    exit;
+}
 if ($path === '/admin.php') {
     AccessController::handle($config, true, $client, $mediaStorage, $photoStorage, $service);
     exit;
