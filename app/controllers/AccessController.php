@@ -49,9 +49,7 @@ final class AccessController
         $printJobs = [];
         $mediaLibrary = ['folders' => [], 'assets' => []];
         $mediaCleanupJobs = [];
-        $socialTab = ($_GET['view'] ?? '') === 'social';
-        $socialSelected = ($_GET['selected'] ?? '') === '1';
-        $socialPage = max(1, min(100000, (int) ($_GET['pg'] ?? 1)));
+        $folderPhotos = [];
         $socialPhotos = [];
         $orders = [];
         $attempts = [];
@@ -98,7 +96,7 @@ final class AccessController
         ];
         $opsStaffTechActions = ['open_incident', 'report_print_issue', 'create_reprint_job'];
         $stockMoveActions = ['record_stock_movement', 'upsert_accessory_unit'];
-        $mediaManageActions = ['select_social_photo', 'upsert_media_folder', 'upload_media_asset', 'update_media_asset'];
+        $mediaManageActions = ['add_media_photos', 'remove_media_photo', 'upsert_media_folder', 'upload_media_asset', 'update_media_asset'];
         $photoSupportActions = ['reissue_qr', 'mark_recovery_issue', 'verify_collection_storage'];
 
         try {
@@ -657,12 +655,23 @@ final class AccessController
                     }
 
                     // --- Phase 5 Media Library actions ---
-                    if ($action === 'select_social_photo') {
-                        $selected = ($_POST['selected'] ?? '') === '1';
-                        $client->rpc('select_social_photo', $token, [
-                            'site'=>$site, 'p_id'=>(string) ($_POST['photo'] ?? ''), 'p_selected'=>$selected,
+                    if (in_array($action, ['add_media_photos', 'remove_media_photo'], true)) {
+                        $folderId = $_POST['folder_id'] ?? '';
+                        $ids = $_POST['photos'] ?? [];
+                        if (!is_array($ids) || !$ids || ($action === 'remove_media_photo' && count($ids) !== 1)) {
+                            throw new InvalidArgumentException('Vui lòng chọn ảnh.');
+                        }
+                        foreach ($folderId === '' ? $ids : array_merge($ids, [$folderId]) as $id) {
+                            if (!is_string($id) || !preg_match('/^[a-f0-9-]{36}$/Di', $id)) {
+                                throw new InvalidArgumentException('Ảnh hoặc thư mục không hợp lệ.');
+                            }
+                        }
+                        $client->rpc('set_media_photos', $token, [
+                            'site' => $site, 'p_folder_id' => $folderId ?: null,
+                            'p_ids' => array_values($ids), 'p_add' => $action === 'add_media_photos',
                         ]);
-                        $message = $selected ? 'Đã chọn ảnh cho nhóm Media.' : 'Đã bỏ chọn ảnh.';
+                        header('Location: ?' . http_build_query(['page'=>'media', 'branch'=>$site, 'folder'=>$folderId]) . '#media-list', true, 303);
+                        return true;
                     }
                     if ($action === 'upsert_media_folder') {
                         $folderId = trim((string) ($_POST['folder_id'] ?? ''));
@@ -955,11 +964,7 @@ final class AccessController
                         $printJobs = [];
                     }
                 }
-                if ($canMedia && $page === 'media' && $socialTab) {
-                    $socialPhotos = $client->rpc('list_social_photos', $token, [
-                        'site'=>$site, 'p_offset'=>($socialPage-1)*12, 'p_selected'=>$socialSelected,
-                    ]);
-                } elseif ($canMedia && $page === 'media') {
+                if ($canMedia && $page === 'media') {
                     try {
                         $mediaLibrary = $client->rpc('list_media_library', $token, [
                             'site' => $site,
@@ -970,6 +975,22 @@ final class AccessController
                         ]);
                     } catch (Throwable $ignored) {
                         $mediaLibrary = ['folders' => [], 'assets' => []];
+                    }
+                    $socialPhotos = $client->rpc('list_media_photos', $token, ['site'=>$site]);
+                    if ($mk === '' && in_array($mst, ['', 'active', 'all'], true)) {
+                        $names = array_column($mediaLibrary['folders'], 'name', 'id');
+                        foreach ($socialPhotos as $photo) {
+                            $title = 'Ảnh ghép ' . substr($photo['id'], -8);
+                            if ($mq !== '' && stripos($title, $mq) === false) continue;
+                            foreach ($photo['placements'] as $placement) {
+                                $folder = $placement['folder'];
+                                if ($fid !== '' && $fid !== $folder) continue;
+                                $folderPhotos[] = $placement + [
+                                    'title'=>$title, 'id'=>$photo['id'], 'expires_at'=>$photo['expires_at'],
+                                    'folder_name'=>$names[$folder] ?? 'Chưa phân thư mục',
+                                ];
+                            }
+                        }
                     }
                     if (in_array($role, ['owner', 'manager'], true)) {
                         try {
@@ -1084,6 +1105,7 @@ final class AccessController
             'Payroll overlap or frozen'=>'Kỳ lương bị trùng hoặc đã gửi duyệt.',
             'Split period'=>'Hãy tách kỳ tại ngày thay đổi chính sách.',
             'Return reason required'=>'Nhập lý do trả lại bảng lương.',
+            'Invalid media folder'=>'Thư mục không thuộc cơ sở này hoặc không còn tồn tại.',
             'Social photo unavailable'=>'Ảnh đã hết hạn hoặc khách đã rút lại đồng ý.',
             'Revenue report changed'=>'Giao dịch đã thay đổi. Hãy kiểm tra số liệu mới và xác nhận lại trước khi chốt.',
             'Invalid interval'=>'Thời điểm kết thúc phải sau thời điểm bắt đầu.',

@@ -497,19 +497,23 @@ final class Phase5FixtureClient extends SupabaseClient
         }
 
         $site = (string) ($p['site'] ?? '');
-        if (in_array($fn,['list_social_photos','select_social_photo','get_social_photo'],true)) {
+        if (in_array($fn,['list_media_photos','set_media_photos','get_social_photo'],true)) {
             $this->requireRole($state,$email,$site,['owner','manager','media']);
-            $id='00000000-0000-4000-8000-000000000077';
-            if ($fn==='list_social_photos') {
-                if ($p['p_selected'] && empty($state['social_pick'])) return [];
-                return [['id'=>$id,'agreed_at'=>'2026-12-01T08:00Z','expires_at'=>'2026-12-08T08:00Z',
-                    'selected_at'=>empty($state['social_pick']) ? null : '2026-12-01T09:00Z']];
+            $ids=['00000000-0000-4000-8000-000000000077','00000000-0000-4000-8000-000000000078'];
+            if ($fn==='list_media_photos') {
+                return array_map(fn($id)=>['id'=>$id,'agreed_at'=>'2026-12-01T08:00Z','expires_at'=>'2026-12-08T08:00Z',
+                    'placements'=>array_values($state['social_pick'][$site][$id] ?? [])],$ids);
             }
-            if ($p['p_id']!==$id) return [];
-            if ($fn==='select_social_photo') {
-                $state['social_pick']=$p['p_selected'];
+            if ($fn==='set_media_photos') {
+                $folder=$p['p_folder_id'] ?? '';
+                foreach ($p['p_ids'] as $id) {
+                    if ($p['p_add']) $state['social_pick'][$site][$id][$folder]=['folder'=>$folder,'added_at'=>'2026-12-01T09:00Z'];
+                    else unset($state['social_pick'][$site][$id][$folder]);
+                }
                 return [];
             }
+            $id=$p['p_id'];
+            if (!in_array($id,$ids,true)) return [];
             $bytes=file_get_contents(getenv('PHASE5_PHOTO_DIR').'/'.$id.'_0');
             return ['object_path'=>$id.'/0','mime_type'=>'image/png','sha256'=>hash('sha256',$bytes)];
         }

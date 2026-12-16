@@ -55,6 +55,7 @@ async function run() {
             await db.exec(readSql('migrations/010_simulated_printing.sql'));
             await db.exec(readSql('migrations/014_payment_and_account_audit.sql'));
             await db.exec(readSql('migrations/015_social_photo_consent.sql'));
+            await db.exec(readSql('migrations/016_media_photo_folders.sql'));
         }
         const ownerId = '00000000-0000-4000-8000-000000000030';
         const managerId = '00000000-0000-4000-8000-000000000031';
@@ -185,8 +186,8 @@ async function run() {
         const galleryKey = sha256('g'.repeat(64));
         const finalize = async (optIn=false) => (await one('select kiosk_finalize_session($1,$2,$3,$4,$5,$6,$7,$8) as res',
             [tokA, sess1, '#ffffff', 'Phase 5', galleryKey, true, false, optIn])).res;
-        const social = async (site=branchDemo.id, selected=false) =>
-            (await one('select list_social_photos($1,0,$2) as photos',[site,selected])).photos;
+        const social = async (site=branchDemo.id) =>
+            (await one('select list_media_photos($1) as photos',[site])).photos;
         const accessPhoto = async id => (await one('select get_social_photo($1,$2) as f',[branchDemo.id,id])).f;
         const consent = async (key,withdraw) => (await one('select gallery_social_consent($1,$2) as result',[key,withdraw])).result;
         assert.equal((await finalize()).print_job, null);
@@ -233,18 +234,25 @@ async function run() {
         const shared = await social();
         assert.equal(shared.length,1);
         const sharedId = shared[0].id;
-        assert.deepEqual(Object.keys(shared[0]).sort(),['agreed_at','expires_at','id','selected_at']);
+        assert.deepEqual(Object.keys(shared[0]).sort(),['agreed_at','expires_at','id','placements']);
         assert.equal((await accessPhoto(sharedId)).object_path,fin1.collection_id+'/0');
         assert.deepEqual(await accessPhoto(fin1.collection_id),{});
         await assert.rejects(social(branchHd.id),{code:'42501'});
         await assert.rejects(consent(galleryKey,true),{code:'42501'});
         await assert.rejects(db.query('select * from social_photo_consents'),{code:'42501'});
-        const pick = flag => db.query('select select_social_photo($1,$2,$3)',[branchDemo.id,sharedId,flag]);
+        const pick = (flag, folder=null, ids=[sharedId]) =>
+            db.query('select set_media_photos($1,$2,$3,$4)',[branchDemo.id,folder,ids,flag]);
+        const dest = (await one('select upsert_media_folder($1,null,null,$2,null) as res',[branchDemo.id,'Social'])).res.folder_id;
+        await assert.rejects(pick(true,branchHd.id),/Invalid media folder/);
+        await assert.rejects(pick(true,dest,[sharedId,fin1.collection_id]),/Social photo unavailable/);
+        assert.deepEqual((await social())[0].placements,[]);
+        await pick(true,dest);
+        await pick(true,dest);
         await pick(true);
-        assert.equal((await social(branchDemo.id,true)).length,1);
+        assert.equal((await social())[0].placements.length,2);
         await pick(false);
-        assert.deepEqual(await social(branchDemo.id,true),[]);
-        await pick(true);
+        assert.deepEqual((await social())[0].placements.map(p=>p.folder),[dest]);
+        await assert.rejects(db.query('select * from media_photo_folders'),{code:'42501'});
         await asUser('authenticated',otherOwnerId);
         assert.deepEqual(await social(branchHd.id),[]);
         await assert.rejects(accessPhoto(sharedId),{code:'42501'});

@@ -205,7 +205,6 @@ $formatCollectionStatus = static function (array $col): array {
             <form method="get" class="branch-switch">
                 <input type="hidden" name="page" value="<?= e($page) ?>">
                 <label class="sr-only" for="branch-select">Cơ sở</label>
-                <?php if ($page === 'media' && $socialTab): ?><input type="hidden" name="view" value="social"><?php endif ?>
                 <select id="branch-select" class="control" name="branch">
                     <?php foreach ($branches as $branch): ?>
                         <option value="<?= e((string) $branch['id']) ?>" <?= $site === $branch['id'] ? 'selected' : '' ?>>
@@ -951,16 +950,10 @@ $formatCollectionStatus = static function (array $col): array {
                 <div>
                     <span class="eyebrow">KHO TƯ LIỆU</span>
                     <h1>Kho tư liệu Media</h1>
-                    <nav class="social-tabs" aria-label="Nguồn tư liệu">
-                        <a class="button <?= $socialTab ? 'button-outline' : 'button-primary' ?>" href="?page=media&amp;branch=<?= e($site) ?>">Tư liệu thiết kế</a>
-                        <a class="button <?= $socialTab ? 'button-primary' : 'button-outline' ?>" href="?page=media&amp;branch=<?= e($site) ?>&amp;view=social">Ảnh khách đã đồng ý</a>
-                    </nav>
+
                 </div>
             </div>
 
-            <?php if ($socialTab): ?>
-                <?php require __DIR__ . '/partials/social-photos.php'; ?>
-            <?php else: ?>
             <div class="dashboard-grid paired-cards">
                 <div class="panel" style="padding:1.25rem 1.5rem;">
                     <h2>Tạo thư mục tư liệu</h2>
@@ -984,7 +977,7 @@ $formatCollectionStatus = static function (array $col): array {
 
                 <div class="panel" style="padding:1.25rem 1.5rem;">
                     <h2>Upload tệp tư liệu mới</h2>
-                    <form method="post" enctype="multipart/form-data" class="card-form">
+                    <form id="media-upload" method="post" enctype="multipart/form-data" class="card-form">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="branch" value="<?= e($site) ?>">
                         <input type="hidden" name="page" value="media">
@@ -992,7 +985,7 @@ $formatCollectionStatus = static function (array $col): array {
                             <select name="folder_id">
                                 <option value="">Chưa phân thư mục</option>
                                 <?php foreach ($mFolders as $mf): ?>
-                                    <option value="<?= e((string) $mf['id']) ?>"><?= e((string) $mf['name']) ?></option>
+                                    <option value="<?= e((string) $mf['id']) ?>" <?= ($_GET['folder'] ?? '') === $mf['id'] ? 'selected' : '' ?>><?= e((string) $mf['name']) ?></option>
                                 <?php endforeach ?>
                             </select>
                         </label>
@@ -1005,12 +998,12 @@ $formatCollectionStatus = static function (array $col): array {
                                     <option value="decoration">Sticker / trang trí</option>
                                 </select>
                             </label>
-                            <label class="field">Tệp (JPG/PNG/WebP/PDF/MP4, &le;25MB) *
+                            <label class="field">Tệp thiết kế (JPG/PNG/WebP/PDF/MP4, &le;25MB)
                                 <input required type="file" name="media_file" accept=".jpg,.jpeg,.png,.webp,.pdf,.mp4">
                             </label>
                         </div>
                         <label class="field">Mô tả <input name="description" placeholder="Thông tin sử dụng..."></label>
-                        <button class="button button-primary" name="action" value="upload_media_asset">Upload lên Media Library</button>
+                        <button type="button" class="button button-primary" name="action" value="upload_media_asset" aria-haspopup="dialog">Upload lên Media Library</button>
                     </form>
                 </div>
             </div>
@@ -1071,13 +1064,32 @@ $formatCollectionStatus = static function (array $col): array {
                 </div>
             <?php endif ?>
 
-            <div class="panel">
-                <div class="panel-heading"><h2>Danh sách tư liệu (<?= count($mAssets) ?>)</h2></div>
+            <?php require __DIR__ . '/partials/social-photos.php'; ?>
+            <div class="panel" id="media-list">
+                <div class="panel-heading"><h2>Danh sách tư liệu (<?= count($mAssets) + count($folderPhotos) ?>)</h2></div>
                 <div class="table-scroll">
                     <table>
                         <thead><tr><th>Tư liệu</th><th>Thư mục / Loại</th><th>Tệp / Dung lượng</th><th>Người tạo &amp; Cập nhật</th><th>Thao tác</th></tr></thead>
                         <tbody>
-                            <?php if (!$mAssets): ?>
+                            <?php foreach ($folderPhotos as $fp): ?>
+                                <tr>
+                                    <td><strong><?= e($fp['title']) ?></strong></td>
+                                    <td><?= e($fp['folder_name']) ?> · Ảnh ghép</td>
+                                    <td><a href="?page=media&amp;branch=<?= e($site) ?>&amp;social_photo=<?= e($fp['id']) ?>&amp;download=1">Tải ảnh ghép</a></td>
+                                    <td><small><?= e($fp['added_at']) ?></small><small>Hết hạn <?= e($fp['expires_at']) ?></small></td>
+                                    <td>
+                                        <form method="post">
+                                            <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+                                            <input type="hidden" name="branch" value="<?= e($site) ?>">
+                                            <input type="hidden" name="page" value="media">
+                                            <input type="hidden" name="folder_id" value="<?= e($fp['folder']) ?>">
+                                            <input type="hidden" name="photos[]" value="<?= e($fp['id']) ?>">
+                                            <button class="button button-outline button-small" name="action" value="remove_media_photo">Bỏ khỏi thư mục</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            <?php endforeach ?>
+                            <?php if (!$mAssets && !$folderPhotos): ?>
                                 <tr><td colspan="5" class="muted">Chưa có tư liệu nào trong phạm vi lọc.</td></tr>
                             <?php else: foreach ($mAssets as $ma):
                                 [$mBadge, $mText] = $statusLabels[$ma['status'] ?? 'active'] ?? ['neutral', $ma['status']];
@@ -1116,7 +1128,6 @@ $formatCollectionStatus = static function (array $col): array {
                     </table>
                 </div>
             </div>
-            <?php endif ?>
         <?php endif ?>
 
         <?php if ($page === 'photos' && $canPhotoSupport): ?>

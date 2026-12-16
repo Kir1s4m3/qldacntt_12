@@ -268,3 +268,9 @@ Không sửa trực tiếp hai tệp DOCX trong Phase 4; bổ sung các điểm 
 - Tách Tư liệu thiết kế và Ảnh khách đã đồng ý trong Kho tư liệu Media. Chủ cửa hàng, quản lý và Media tại cơ sở có thể đánh dấu ảnh cho nhóm, xem và tải ảnh ghép. Không cấp quyền tra cứu bộ ảnh khách, không cung cấp ảnh lẻ và không sao chép tệp sang media-library.
 - Quyền xem ảnh ghép qua Media kết thúc khi bộ ảnh hết hạn hoặc khách rút lại đồng ý qua QR còn hạn. Chặn truy cập mới ở máy chủ. Tệp đã tải và bài viết đã đăng cần xử lý riêng.
 - Đã cập nhật README và database/install.sql với 015_social_photo_consent.sql. Bộ phase8.cjs đạt 16/16, phase5-db.cjs --install đạt. Đã kiểm tra lỗi mạng, phục hồi, tính riêng tư mặc định, quyền cơ sở, ảnh hết hạn, chọn và tải, rút quyền và gửi lại yêu cầu trên dữ liệu giả lập. Chưa áp dụng trên Supabase thật.
+
+### 16/12/2026 – Chọn nhiều ảnh ghép vào thư mục Media
+
+- Phase 5. Bỏ tab ảnh riêng. Nút Upload lên Media Library mở hộp chọn nhiều ảnh đã được khách đồng ý tại cơ sở. Nút Chọn thêm liên kết vào thư mục hiện tại. Giữ nguyên bố cục và chức năng tải tệp thiết kế.
+- Migration 016 chuyển các ảnh đã đánh dấu trước đây vào nhóm chưa phân thư mục. Chặn thêm trùng, kiểm tra quyền theo cơ sở và hiệu lực đồng ý, cho phép gỡ từng liên kết. Đã cập nhật README và database/install.sql.
+- Kiểm thử cục bộ đạt 16/16 bộ trong phase8.cjs và đạt phase5-db.cjs --install. Đã kiểm tra popup ở 390px, chọn nhiều ảnh, hủy, tải lại, tải ảnh và gỡ liên kết. Chưa triển khai trên Supabase thật.

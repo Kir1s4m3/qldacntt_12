@@ -12,7 +12,7 @@ Nếu dùng chung dự án Supabase đã cấu hình, bỏ qua phần này.
 
 1. Trên GitHub, mở **[database/install.sql](database/install.sql)** rồi chọn **Download raw file**. Nếu đã tải mã nguồn, dùng ngay tệp trong thư mục `database`.
 2. Trong **dự án Supabase mới**, mở **SQL Editor → New query**. Mở tệp vừa tải bằng trình soạn thảo văn bản, sao chép toàn bộ nội dung vào truy vấn rồi bấm **Run** một lần.
-3. Kiểm tra kết quả có dòng **DEMO | K02**. Tệp đã bao gồm cấu trúc bảng, phân quyền, dữ liệu mẫu và các migration 001–015. Không chạy thêm migration hay tệp rollback trên bản cài mới.
+3. Kiểm tra kết quả có dòng **DEMO | K02**. Tệp đã bao gồm cấu trúc bảng, phân quyền, dữ liệu mẫu và các migration 001–016. Không chạy thêm migration hay tệp rollback trên bản cài mới.
 
 ### Tạo tài khoản chủ đầu tiên cho dự án mới
 
@@ -39,10 +39,11 @@ Nếu cơ sở dữ liệu đã có PhotoRain, chỉ áp dụng các tệp còn 
 
 | Đã áp dụng đến | Các tệp cần chạy theo thứ tự |
 | --- | --- |
-| 011 | [012_revenue_controls.sql](database/migrations/012_revenue_controls.sql), [013_close_paid_transactions.sql](database/migrations/013_close_paid_transactions.sql), [014_payment_and_account_audit.sql](database/migrations/014_payment_and_account_audit.sql), [015_social_photo_consent.sql](database/migrations/015_social_photo_consent.sql) |
-| 012_revenue_controls | [013_close_paid_transactions.sql](database/migrations/013_close_paid_transactions.sql), [014_payment_and_account_audit.sql](database/migrations/014_payment_and_account_audit.sql), [015_social_photo_consent.sql](database/migrations/015_social_photo_consent.sql) |
-| 013 | [014_payment_and_account_audit.sql](database/migrations/014_payment_and_account_audit.sql), [015_social_photo_consent.sql](database/migrations/015_social_photo_consent.sql) |
-| 014 | [015_social_photo_consent.sql](database/migrations/015_social_photo_consent.sql) |
+| 011 | [012_revenue_controls.sql](database/migrations/012_revenue_controls.sql), [013_close_paid_transactions.sql](database/migrations/013_close_paid_transactions.sql), [014_payment_and_account_audit.sql](database/migrations/014_payment_and_account_audit.sql), [015_social_photo_consent.sql](database/migrations/015_social_photo_consent.sql), [016_media_photo_folders.sql](database/migrations/016_media_photo_folders.sql) |
+| 012_revenue_controls | [013_close_paid_transactions.sql](database/migrations/013_close_paid_transactions.sql), [014_payment_and_account_audit.sql](database/migrations/014_payment_and_account_audit.sql), [015_social_photo_consent.sql](database/migrations/015_social_photo_consent.sql), [016_media_photo_folders.sql](database/migrations/016_media_photo_folders.sql) |
+| 013 | [014_payment_and_account_audit.sql](database/migrations/014_payment_and_account_audit.sql), [015_social_photo_consent.sql](database/migrations/015_social_photo_consent.sql), [016_media_photo_folders.sql](database/migrations/016_media_photo_folders.sql) |
+| 014 | [015_social_photo_consent.sql](database/migrations/015_social_photo_consent.sql), [016_media_photo_folders.sql](database/migrations/016_media_photo_folders.sql) |
+| 015 | [016_media_photo_folders.sql](database/migrations/016_media_photo_folders.sql) |
 
 Tệp `012_resume_print.sql` của bản cũ khác với `012_revenue_controls.sql`. Nếu đã cài hàm in thủ công cũ và chưa gỡ, chạy [rollback_resume_print.sql](database/rollback_resume_print.sql) rồi áp dụng các migration còn thiếu ở trên.
 
@@ -58,7 +59,7 @@ Chủ cơ sở hoặc quản lý mở **Ca đã chốt**, nhập tổng tiền t
 
 Trong chế độ có xác thực, khách có thể tích ô đồng ý dưới lời nhắn khi xem trước ảnh ghép. Ô này mặc định bỏ trống cho mỗi lượt. Khách vẫn nhận ảnh và in như bình thường nếu bỏ qua. Hệ thống ghi nhận lựa chọn lần đầu hoàn tất đồng bộ. Ảnh cũ vẫn riêng tư.
 
-Trong **Kho tư liệu Media**, chọn **Ảnh khách đã đồng ý** để xem ảnh ghép của cơ sở đang chọn. Nhân viên Media, quản lý và chủ cửa hàng có thể chọn ảnh, lọc **Đã chọn** và tải ảnh ghép. Danh sách dùng chung trong cơ sở. Không tự đăng bài và không sao chép ảnh khách sang kho tư liệu thiết kế.
+Trong **Kho tư liệu Media**, chọn thư mục trong khung **Upload tệp tư liệu mới** rồi bấm **Upload lên Media Library**. Tích các ảnh ghép trong cửa sổ và bấm **Chọn**. Chỉ ảnh được khách đồng ý tại cơ sở đang chọn mới hiện ở đây. Có thể thêm cùng ảnh vào nhiều thư mục. **Bỏ khỏi thư mục** chỉ gỡ liên kết. Hệ thống không tự đăng bài hay sao chép ảnh gốc. Để tải tư liệu thiết kế từ máy, chọn tệp thiết kế và nhập tên như trước.
 
 Khách mở QR nhận ảnh và bấm **Rút lại đồng ý** để chặn các lần xem và tải tiếp theo qua mục Media. Quyền truy cập cũng hết hạn cùng bộ ảnh sau 7 ngày. Trước khi đăng, hãy kiểm tra lại quyền sử dụng. Tệp đã tải và bài đăng bên ngoài cần được xử lý riêng khi khách yêu cầu gỡ.
 
