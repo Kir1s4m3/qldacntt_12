@@ -13,6 +13,40 @@ function formatTime(iso) {
     return d.toLocaleString('vi-VN', { hour12: false });
 }
 
+async function showSocialConsent(panel) {
+    const token = new URLSearchParams(location.search).get('token');
+    if (!token) return;
+    const request = async withdraw => {
+        const response = await fetch('api/gallery/consent.php', {
+            method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token, withdraw }),
+        });
+        const data = await response.json();
+        if (!response.ok || !data.ok) throw new Error();
+        return data.active;
+    };
+    try {
+        if (!await request(false)) return;
+        panel.innerHTML = `<p>Bạn đã đồng ý cho PhotoRain đăng ảnh ghép lên mạng xã hội.</p>
+            <p class="muted">Rút lại sẽ chặn Media xem và tải thêm. Nếu ảnh đã đăng, hãy liên hệ cơ sở để yêu cầu gỡ.</p>
+            <button class="button button-outline button-small" type="button" id="withdraw-consent">Rút lại đồng ý</button>
+            <p role="status"></p>`;
+        const button = panel.querySelector('button');
+        button.onclick = async () => {
+            button.disabled = true;
+            try {
+                if (await request(true)) throw new Error();
+                panel.textContent = 'Đã rút lại đồng ý. Bạn vẫn có thể tải ảnh như bình thường.';
+            } catch {
+                panel.querySelector('[role=status]').textContent = 'Chưa thể xác nhận. Vui lòng thử lại.';
+                button.disabled = false;
+            }
+        };
+    } catch {
+        panel.textContent = 'Chưa kiểm tra được quyền sử dụng ảnh. Hãy tải lại trang hoặc liên hệ cơ sở để rút lại đồng ý.';
+    }
+}
+
 function renderAuthGallery(data) {
     const state = data.state || 'invalid';
 
@@ -108,6 +142,7 @@ function renderAuthGallery(data) {
                 >
                     Tải ảnh ghép
                 </a>
+                <div id="social-permission" aria-live="polite"></div>
                 ${individualShots.length
                     ? `<div class="gallery-thumbnails">
                         ${individualShots
@@ -134,6 +169,7 @@ function renderAuthGallery(data) {
             </div>
         </div>`;
 
+    showSocialConsent(content.querySelector('#social-permission'));
     const zoomDialog = document.querySelector('#gallery-zoom-dialog');
     const zoomImg = document.querySelector('#gallery-zoom-img');
     const zoomTitle = document.querySelector('#gallery-zoom-title');

@@ -595,6 +595,7 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
                                 $linkRecovered = true;
                             }
                         }
+                        $state['collections'][$colId]['social'] ??= ($p['p_social_consent'] ?? false) === true;
                         $s['status'] = 'completed';
                         $s['completed_at'] ??= gmdate(DateTimeInterface::ATOM);
                         return [
@@ -665,6 +666,13 @@ final class Phase4FixtureServiceClient extends SupabaseServiceClient
             return [];
         }
 
+        if ($fn === 'gallery_social_consent') {
+            $link = $state['links'][$tokenHash] ?? null;
+            if (!$link || $link['revoked_at'] !== null || strtotime($link['expires_at']) <= time()) return ['ok'=>false];
+            $col = &$state['collections'][$link['collection_id']];
+            if ($p['p_withdraw']) $col['social'] = false;
+            return ['ok'=>true,'active'=>$col['social'] ?? false];
+        }
         if ($fn === 'gallery_resolve_token') {
             $link = $state['links'][$tokenHash] ?? null;
             if (!$link) {
@@ -942,6 +950,7 @@ match ($path) {
     '/api/kiosk/active-session.php' => PhotoSyncController::activeSession($settings, $service),
     '/api/kiosk/session-progress.php' => PhotoSyncController::sessionProgress($settings, $service),
     '/api/kiosk/upload-photo.php' => PhotoSyncController::uploadPhoto($settings, $service, $storage),
+    '/api/gallery/consent.php' => GalleryApiController::socialConsent($service),
     '/api/gallery/download.php' => GalleryApiController::download($settings, $service, $storage),
     '/api/payment/vnpay-ipn.php' => PaymentController::handleIpn($settings, $service, $vnpay),
     '/payment-return.php' => PaymentController::handleReturn($settings, $service, $vnpay, $config),

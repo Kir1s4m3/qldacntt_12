@@ -1334,3 +1334,9 @@ td small,
 .stat-card > small {
     font-size: 0.75rem;
 }
+
+.social-tabs { display: flex; flex-wrap: wrap; gap: .65rem; margin-block: 1rem; align-items: center; }
+.social-grid { display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+.social-grid article { min-width: 0; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.social-grid img { display: block; width: 100%; height: 260px; object-fit: contain; background: #faf5f6; }
+.social-grid p, .social-grid form { margin: .85rem; font-size: .875rem; line-height: 1.6; }

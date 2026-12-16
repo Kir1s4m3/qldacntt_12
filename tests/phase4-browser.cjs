@@ -143,9 +143,16 @@ async function run() {
         assert.equal(await page.locator('[data-shot][aria-pressed="true"]').count(), 3);
         await page.locator('[data-shot="3"]').click();
         assert.equal(await page.locator('[data-shot="3"]').getAttribute('aria-pressed'), 'true');
+        const checkbox = page.locator('#social-consent');
+        assert.equal(await checkbox.isChecked(), false);
+        await checkbox.check();
+        await checkbox.uncheck();
+        assert.equal(await checkbox.isChecked(),false);
+        await checkbox.check();
         await page.locator('#caption').fill('Phase 4 Browser Test');
         await page.locator('[data-color="#f2d8df"]').click();
 
+        assert.equal(await checkbox.isChecked(), true);
         // Simulate offline BEFORE clicking Finish -> triggers IndexedDB save + failed sync state.
         await context.setOffline(true);
         await page.locator('#next-button').click();
@@ -170,6 +177,7 @@ async function run() {
         // Session is still 'step 6' with #handoff-sync-btn visible; reload now recovers lost QR via recover_lost_qr=true!
         expectedErrorPath = null;
         await page.route('**/api/kiosk/finalize-session.php', async route => {
+            assert.equal(route.request().postDataJSON().social_consent,true);
             const response = await route.fetch();
             const json = await response.json();
             assert.equal(json.print_job.status, 'printed');
@@ -224,6 +232,7 @@ async function run() {
         await page.locator('#skip-capture-test').click();
         await page.locator('#caption').waitFor({ timeout: 25000 });
 
+        assert.equal(await checkbox.isChecked(),false);
         assert.equal(await page.locator('[data-shot]').count(), 0);
         assert.equal(await page.locator('.print-preview').evaluate(canvas => canvas.width), 1440);
         expectedErrorPath = '/api/kiosk/upload-photo.php';
@@ -266,6 +275,12 @@ async function run() {
         const overflow = await mobilePage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
         assert.equal(overflow, false, 'Mobile Gallery must not overflow horizontally');
 
+        await mobilePage.locator('#withdraw-consent').click({timeout:5000});
+        await mobilePage.getByText(/Đã rút lại đồng ý/).waitFor({timeout:5000});
+        await mobilePage.reload();
+        await mobilePage.waitForLoadState('networkidle');
+        assert.equal(await mobilePage.locator('#withdraw-consent').count(),0);
+        assert.equal(await mobilePage.locator('#download-gallery').count(),1);
         // Render the demo gallery with browser-only photos using the same gallery module.
         await mobilePage.evaluate(() => {
             const canvas = document.createElement('canvas');

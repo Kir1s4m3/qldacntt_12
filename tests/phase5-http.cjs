@@ -252,6 +252,10 @@ async function run() {
         // Cross-branch owner blocked
         assert.equal((await call(origin1, `/admin.php?branch=${branchB}&page=media`, { cookie: owner1.cookie })).status, 403);
 
+        const unknownPhoto = '/staff.php?branch='+branchA+'&page=media&social_photo=00000000-0000-4000-8000-000000000088';
+        assert.equal((await call(origin1,unknownPhoto,{cookie:media.cookie})).status,404);
+        assert.equal((await call(origin1,unknownPhoto,{cookie:tech.cookie})).status,403);
+        assert.equal((await call(origin1,unknownPhoto.replace(branchA,branchB),{cookie:media.cookie})).status,403);
         // Media uploads PNG to media-library
         const mFd = new FormData();
         mFd.append('csrf', media.csrf);

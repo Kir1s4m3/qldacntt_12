@@ -26,6 +26,7 @@ class SupabaseServiceClient
         'kiosk_handoff_recovery',
         'kiosk_mark_media_missing',
         'gallery_resolve_token',
+        'gallery_social_consent',
         'cleanup_list_expired_collections',
         'cleanup_mark_collection_cleaned',
     ];

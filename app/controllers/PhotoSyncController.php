@@ -279,6 +279,7 @@ final class PhotoSyncController
                 'p_download_token_hash' => $downloadTokenHash,
                 'p_queue_print' => true,
                 'p_recover_lost_qr' => $recoverLostQr,
+                'p_social_consent' => ($body['social_consent'] ?? false) === true,
             ]);
             if (empty($res['ok'])) {
                 $err = (string) ($res['error'] ?? 'finalize_failed');

@@ -12,7 +12,7 @@ RewriteRule ^public/(admin|staff|gallery|payment-return|api/(?:gallery|media)/do
 RewriteRule ^public/(admin|staff|gallery|payment-return|api/(?:gallery|media)/download)$ public/$1.php [END]
 RewriteRule ^(?:index\.php|public/(?:index|staff|admin|gallery|payment-return)\.php)?$ - [END]
 RewriteRule ^public/api/kiosk/(?:pair|catalog|orders|retry-payment|order-status|session-state|active-session|session-progress|upload-photo|finalize-session|handoff-recovery)\.php$ - [END]
-RewriteRule ^public/api/gallery/download\.php$ - [END]
+RewriteRule ^public/api/gallery/(?:download|consent)\.php$ - [END]
 RewriteRule ^public/api/media/download\.php$ - [END]
 RewriteRule ^public/api/payment/vnpay-ipn\.php$ - [END]
 RewriteRule ^public/?$ - [L]

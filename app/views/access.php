@@ -205,6 +205,7 @@ $formatCollectionStatus = static function (array $col): array {
             <form method="get" class="branch-switch">
                 <input type="hidden" name="page" value="<?= e($page) ?>">
                 <label class="sr-only" for="branch-select">Cơ sở</label>
+                <?php if ($page === 'media' && $socialTab): ?><input type="hidden" name="view" value="social"><?php endif ?>
                 <select id="branch-select" class="control" name="branch">
                     <?php foreach ($branches as $branch): ?>
                         <option value="<?= e((string) $branch['id']) ?>" <?= $site === $branch['id'] ? 'selected' : '' ?>>
@@ -949,11 +950,17 @@ $formatCollectionStatus = static function (array $col): array {
             <div class="page-heading">
                 <div>
                     <span class="eyebrow">KHO TƯ LIỆU</span>
-                    <h1>Quản lý thư mục và tư liệu Media</h1>
-                    <p>Tư liệu được lưu riêng với ảnh khách hàng.</p>
+                    <h1>Kho tư liệu Media</h1>
+                    <nav class="social-tabs" aria-label="Nguồn tư liệu">
+                        <a class="button <?= $socialTab ? 'button-outline' : 'button-primary' ?>" href="?page=media&amp;branch=<?= e($site) ?>">Tư liệu thiết kế</a>
+                        <a class="button <?= $socialTab ? 'button-primary' : 'button-outline' ?>" href="?page=media&amp;branch=<?= e($site) ?>&amp;view=social">Ảnh khách đã đồng ý</a>
+                    </nav>
                 </div>
             </div>
 
+            <?php if ($socialTab): ?>
+                <?php require __DIR__ . '/partials/social-photos.php'; ?>
+            <?php else: ?>
             <div class="dashboard-grid paired-cards">
                 <div class="panel" style="padding:1.25rem 1.5rem;">
                     <h2>Tạo thư mục tư liệu</h2>
@@ -1109,6 +1116,7 @@ $formatCollectionStatus = static function (array $col): array {
                     </table>
                 </div>
             </div>
+            <?php endif ?>
         <?php endif ?>
 
         <?php if ($page === 'photos' && $canPhotoSupport): ?>

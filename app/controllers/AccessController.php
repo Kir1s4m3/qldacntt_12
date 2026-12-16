@@ -49,6 +49,10 @@ final class AccessController
         $printJobs = [];
         $mediaLibrary = ['folders' => [], 'assets' => []];
         $mediaCleanupJobs = [];
+        $socialTab = ($_GET['view'] ?? '') === 'social';
+        $socialSelected = ($_GET['selected'] ?? '') === '1';
+        $socialPage = max(1, min(100000, (int) ($_GET['pg'] ?? 1)));
+        $socialPhotos = [];
         $orders = [];
         $attempts = [];
         $sessions = [];
@@ -94,7 +98,7 @@ final class AccessController
         ];
         $opsStaffTechActions = ['open_incident', 'report_print_issue', 'create_reprint_job'];
         $stockMoveActions = ['record_stock_movement', 'upsert_accessory_unit'];
-        $mediaManageActions = ['upsert_media_folder', 'upload_media_asset', 'update_media_asset'];
+        $mediaManageActions = ['select_social_photo', 'upsert_media_folder', 'upload_media_asset', 'update_media_asset'];
         $photoSupportActions = ['reissue_qr', 'mark_recovery_issue', 'verify_collection_storage'];
 
         try {
@@ -185,6 +189,35 @@ final class AccessController
                     || (in_array($action, $photoSupportActions, true) && !$canPhotoSupport)) {
                     http_response_code(403);
                     throw new RuntimeException('Access denied');
+                }
+
+                if ($page === 'media' && $_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['social_photo'])) {
+                    $id = $_GET['social_photo'];
+                    if (!is_string($id) || !preg_match('/^[a-f0-9-]{36}$/Di', $id)) {
+                        http_response_code(404);
+                        return true;
+                    }
+                    session_write_close();
+                    $photo = $client->rpc('get_social_photo', $token, ['site'=>$site, 'p_id'=>$id]);
+                    $path = $photo['object_path'] ?? '';
+                    $ext = ['image/png'=>'png','image/jpeg'=>'jpg','image/webp'=>'webp'][$photo['mime_type'] ?? ''] ?? null;
+                    if (!$ext || !preg_match('~^[a-f0-9-]{36}/0$~Di', $path)) {
+                        http_response_code(404);
+                        return true;
+                    }
+                    $storage = $photoStorage ?? SupabaseStorageClient::fromEnvironment($settings);
+                    $bytes = $storage->downloadObject($path);
+                    if ($bytes === null || !hash_equals($photo['sha256'], hash('sha256', $bytes))) {
+                        http_response_code(404);
+                        return true;
+                    }
+                    $mode = isset($_GET['download']) ? 'attachment' : 'inline';
+                    header('Content-Type: ' . $photo['mime_type']);
+                    header('X-Content-Type-Options: nosniff');
+                    header('Cross-Origin-Resource-Policy: same-origin');
+                    header('Content-Disposition: ' . $mode . '; filename="photorain-' . $id . '.' . $ext . '"');
+                    echo $bytes;
+                    return true;
                 }
 
                 if ($page === 'orders' && $_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['print_table'])) {
@@ -624,6 +657,13 @@ final class AccessController
                     }
 
                     // --- Phase 5 Media Library actions ---
+                    if ($action === 'select_social_photo') {
+                        $selected = ($_POST['selected'] ?? '') === '1';
+                        $client->rpc('select_social_photo', $token, [
+                            'site'=>$site, 'p_id'=>(string) ($_POST['photo'] ?? ''), 'p_selected'=>$selected,
+                        ]);
+                        $message = $selected ? 'Đã chọn ảnh cho nhóm Media.' : 'Đã bỏ chọn ảnh.';
+                    }
                     if ($action === 'upsert_media_folder') {
                         $folderId = trim((string) ($_POST['folder_id'] ?? ''));
                         $parentId = trim((string) ($_POST['parent_folder_id'] ?? ''));
@@ -915,7 +955,11 @@ final class AccessController
                         $printJobs = [];
                     }
                 }
-                if ($canMedia && $page === 'media') {
+                if ($canMedia && $page === 'media' && $socialTab) {
+                    $socialPhotos = $client->rpc('list_social_photos', $token, [
+                        'site'=>$site, 'p_offset'=>($socialPage-1)*12, 'p_selected'=>$socialSelected,
+                    ]);
+                } elseif ($canMedia && $page === 'media') {
                     try {
                         $mediaLibrary = $client->rpc('list_media_library', $token, [
                             'site' => $site,
@@ -1040,6 +1084,7 @@ final class AccessController
             'Payroll overlap or frozen'=>'Kỳ lương bị trùng hoặc đã gửi duyệt.',
             'Split period'=>'Hãy tách kỳ tại ngày thay đổi chính sách.',
             'Return reason required'=>'Nhập lý do trả lại bảng lương.',
+            'Social photo unavailable'=>'Ảnh đã hết hạn hoặc khách đã rút lại đồng ý.',
             'Revenue report changed'=>'Giao dịch đã thay đổi. Hãy kiểm tra số liệu mới và xác nhận lại trước khi chốt.',
             'Invalid interval'=>'Thời điểm kết thúc phải sau thời điểm bắt đầu.',
             'Discrepancy reason required'=>'Cần giải trình khi tổng tiền trên VNPay khác doanh thu đã chốt.',

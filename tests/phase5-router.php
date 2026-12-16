@@ -496,6 +496,23 @@ final class Phase5FixtureClient extends SupabaseClient
             throw new RuntimeException('Access denied (HTTP 403).', 403);
         }
 
+        $site = (string) ($p['site'] ?? '');
+        if (in_array($fn,['list_social_photos','select_social_photo','get_social_photo'],true)) {
+            $this->requireRole($state,$email,$site,['owner','manager','media']);
+            $id='00000000-0000-4000-8000-000000000077';
+            if ($fn==='list_social_photos') {
+                if ($p['p_selected'] && empty($state['social_pick'])) return [];
+                return [['id'=>$id,'agreed_at'=>'2026-12-01T08:00Z','expires_at'=>'2026-12-08T08:00Z',
+                    'selected_at'=>empty($state['social_pick']) ? null : '2026-12-01T09:00Z']];
+            }
+            if ($p['p_id']!==$id) return [];
+            if ($fn==='select_social_photo') {
+                $state['social_pick']=$p['p_selected'];
+                return [];
+            }
+            $bytes=file_get_contents(getenv('PHASE5_PHOTO_DIR').'/'.$id.'_0');
+            return ['object_path'=>$id.'/0','mime_type'=>'image/png','sha256'=>hash('sha256',$bytes)];
+        }
         if ($fn === 'list_managed_branches') {
             $out = [];
             foreach ($u['memberships'] as $bid => $m) {
@@ -506,7 +523,6 @@ final class Phase5FixtureClient extends SupabaseClient
             return $out;
         }
 
-        $site = (string) ($p['site'] ?? '');
 
         if ($fn === 'upsert_branch') {
             $bid = $p['p_branch_id'] ?? null;

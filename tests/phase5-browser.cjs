@@ -306,6 +306,21 @@ async function run() {
         assert.equal(await mPage.locator('a.nav-item', { hasText: 'Kho tư liệu Media' }).count(), 1);
         assert.equal(await mPage.locator('a.nav-item', { hasText: 'Tra cứu ảnh khách' }).count(), 0);
         assert.equal(await mPage.locator('a.nav-item', { hasText: 'Vật tư & phụ kiện' }).count(), 0);
+        fs.mkdirSync(photoDir,{recursive:true});
+        fs.writeFileSync(path.join(photoDir,'00000000-0000-4000-8000-000000000077_0'),VALID_PNG);
+        await mPage.locator('a.nav-item',{hasText:'Kho tư liệu Media'}).click();
+        await mPage.getByRole('link',{name:'Ảnh khách đã đồng ý'}).click();
+        assert.equal(await mPage.locator('input[type=file]').count(),0);
+        await mPage.waitForFunction(()=>document.querySelector('.social-grid img')?.naturalWidth>0,null,{timeout:5000});
+        await mPage.getByRole('button',{name:'Chọn ảnh',exact:true}).click();
+        await mPage.getByRole('link',{name:'Đã chọn',exact:true}).click();
+        const photoDownload=mPage.waitForEvent('download',{timeout:5000});
+        await mPage.getByRole('link',{name:'Tải ảnh ghép'}).click();
+        assert.deepEqual(fs.readFileSync(await (await photoDownload).path()),VALID_PNG);
+        await mPage.getByRole('button',{name:'Bỏ chọn'}).click();
+        assert.equal(await mPage.locator('.social-grid img').count(),0);
+        await mPage.getByRole('link',{name:'Tư liệu thiết kế'}).click();
+        assert.equal(await mPage.locator('input[type=file]').count(),1);
         const deniedRes = await mPage.goto(`${origin}/staff.php?branch=00000000-0000-4000-8000-000000000010&page=photos`);
         assert.equal(deniedRes.status(), 403);
 

@@ -260,3 +260,11 @@ Không sửa trực tiếp hai tệp DOCX trong Phase 4; bổ sung các điểm 
 - Phase 6, TC_LUONG_022. Chủ cửa hàng và quản lý xuất CSV UTF-8 theo cơ sở và tháng kết thúc kỳ, chỉ gồm lương đã duyệt. Đã kiểm tra tải trên trình duyệt, lọc kỳ và trạng thái, đối chiếu 80 giờ nhân 25.000 đ cộng 500.000 đ thành 2.500.000 đ và từ chối nhân viên.
 - Phase 2, TC_TK_017 và TC_TK_018. Ghi thay đổi khóa toàn hệ thống và hỗ trợ ảnh vào operational_audit_logs. Chủ cửa hàng xem 100 thay đổi gần nhất theo cơ sở. Đã thử khóa, mở khóa, bật, tắt, thao tác lặp và quyền truy cập khác cơ sở.
 - Đã tạo migration 014_payment_and_account_audit.sql, đóng gói lại database/install.sql và cập nhật README. Bộ phase8.cjs đạt 16/16, phase5-db.cjs --install đạt trên PGlite. Chỉ dùng dữ liệu giả lập cục bộ. Chưa chạy SQL trên Supabase thật và không thay đổi file Excel.
+
+
+### 16/12/2026 – Đồng ý sử dụng ảnh ghép trên mạng xã hội
+
+- Phase 4 và 5. Khách tùy chọn đồng ý tại màn hình trang trí của kiosk có xác thực. Mặc định bỏ trống và đặt lại cho mỗi lượt. Chỉ quyết định ở lần đồng bộ hoàn tất đầu tiên có hiệu lực. Bộ ảnh tồn tại trước migration 015 được giữ riêng tư.
+- Tách Tư liệu thiết kế và Ảnh khách đã đồng ý trong Kho tư liệu Media. Chủ cửa hàng, quản lý và Media tại cơ sở có thể đánh dấu ảnh cho nhóm, xem và tải ảnh ghép. Không cấp quyền tra cứu bộ ảnh khách, không cung cấp ảnh lẻ và không sao chép tệp sang media-library.
+- Quyền xem ảnh ghép qua Media kết thúc khi bộ ảnh hết hạn hoặc khách rút lại đồng ý qua QR còn hạn. Chặn truy cập mới ở máy chủ. Tệp đã tải và bài viết đã đăng cần xử lý riêng.
+- Đã cập nhật README và database/install.sql với 015_social_photo_consent.sql. Bộ phase8.cjs đạt 16/16, phase5-db.cjs --install đạt. Đã kiểm tra lỗi mạng, phục hồi, tính riêng tư mặc định, quyền cơ sở, ảnh hết hạn, chọn và tải, rút quyền và gửi lại yêu cầu trên dữ liệu giả lập. Chưa áp dụng trên Supabase thật.

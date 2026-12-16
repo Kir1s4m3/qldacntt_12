@@ -4,6 +4,36 @@ declare(strict_types=1);
 /** Re-validating download endpoint for customer Gallery signed URLs. */
 final class GalleryApiController
 {
+    public static function socialConsent(?SupabaseServiceClient $service = null): void
+    {
+        header('Cache-Control: no-store');
+        header('Content-Type: application/json; charset=utf-8');
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            http_response_code(405);
+            echo '{"ok":false}';
+            return;
+        }
+        $body = json_decode((string) file_get_contents('php://input'), true);
+        $token = $body['token'] ?? null;
+        if (!is_string($token) || !KioskAuth::isValidRawToken($token)) {
+            http_response_code(403);
+            echo '{"ok":false}';
+            return;
+        }
+        try {
+            $service ??= SupabaseServiceClient::fromEnvironment(ServerSettings::load(dirname(__DIR__, 2) . '/.env'));
+            $result = $service->rpc('gallery_social_consent', [
+                'p_token_hash' => KioskAuth::hashToken($token),
+                'p_withdraw' => ($body['withdraw'] ?? false) === true,
+            ]);
+            if (empty($result['ok'])) http_response_code(403);
+            echo json_encode(['ok'=>!empty($result['ok']), 'active'=>!empty($result['active'])]);
+        } catch (Throwable $error) {
+            http_response_code(503);
+            echo '{"ok":false}';
+        }
+    }
+
     public static function download(
         ?array $settings = null,
         ?SupabaseServiceClient $service = null,

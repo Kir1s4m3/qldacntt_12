@@ -54,6 +54,7 @@ async function run() {
             await db.exec(readSql('migrations/005_phase5_hardening.sql'));
             await db.exec(readSql('migrations/010_simulated_printing.sql'));
             await db.exec(readSql('migrations/014_payment_and_account_audit.sql'));
+            await db.exec(readSql('migrations/015_social_photo_consent.sql'));
         }
         const ownerId = '00000000-0000-4000-8000-000000000030';
         const managerId = '00000000-0000-4000-8000-000000000031';
@@ -181,8 +182,13 @@ async function run() {
         assert.equal(cConflict.ok, false);
         assert.equal(cConflict.error, 'slot_upload_conflict');
 
-        const finalize = async () => (await one('select kiosk_finalize_session($1,$2,$3,$4,$5,$6,$7) as res',
-            [tokA, sess1, '#ffffff', 'Phase 5', sha256('g'.repeat(64)), true, false])).res;
+        const galleryKey = sha256('g'.repeat(64));
+        const finalize = async (optIn=false) => (await one('select kiosk_finalize_session($1,$2,$3,$4,$5,$6,$7,$8) as res',
+            [tokA, sess1, '#ffffff', 'Phase 5', galleryKey, true, false, optIn])).res;
+        const social = async (site=branchDemo.id, selected=false) =>
+            (await one('select list_social_photos($1,0,$2) as photos',[site,selected])).photos;
+        const accessPhoto = async id => (await one('select get_social_photo($1,$2) as f',[branchDemo.id,id])).f;
+        const consent = async (key,withdraw) => (await one('select gallery_social_consent($1,$2) as result',[key,withdraw])).result;
         assert.equal((await finalize()).print_job, null);
         await db.exec('reset role');
         await db.query('update booths set ink_percent_per_copy=1 where id=$1', [boothA.id]);
@@ -199,15 +205,64 @@ async function run() {
         const faulty = await finalize();
         assert.equal(faulty.link_issued, true);
         assert.equal(faulty.print_job.status, 'failed');
+        await finalize(true); // A replay may not turn a private delivery into a shared photo.
+        await asUser('authenticated',mediaId);
+        assert.deepEqual(await social(),[]);
         await db.exec('reset role');
         assert.equal((await one('select paper_remaining from booths where id=$1', [boothA.id])).paper_remaining, 100);
         await db.exec('rollback');
         await asUser('service_role');
-        const fin1 = await finalize();
+        // A collection that predates the feature must stay private even on recovery.
+        await db.exec('reset role; begin; update photo_collections set social_decision_pending=false');
+        await asUser('service_role');
+        assert.equal((await finalize(true)).complete,true);
+        await asUser('authenticated',mediaId);
+        assert.deepEqual(await social(),[]);
+        await db.exec('rollback');
+        await asUser('service_role');
+        const fin1 = await finalize(true);
         assert.equal(fin1.complete, true);
         assert.equal(fin1.print_job.status, 'printed');
         assert.equal(fin1.print_job.simulated, true);
         assert.equal((await finalize()).print_job.printed_copies, 2);
+        assert.equal((await consent(galleryKey,false)).active,true);
+        assert.equal((await consent(sha256('bad'),true)).ok,false);
+        await asUser('authenticated',staffId);
+        await assert.rejects(social(),{code:'42501'});
+        await asUser('authenticated',mediaId);
+        const shared = await social();
+        assert.equal(shared.length,1);
+        const sharedId = shared[0].id;
+        assert.deepEqual(Object.keys(shared[0]).sort(),['agreed_at','expires_at','id','selected_at']);
+        assert.equal((await accessPhoto(sharedId)).object_path,fin1.collection_id+'/0');
+        assert.deepEqual(await accessPhoto(fin1.collection_id),{});
+        await assert.rejects(social(branchHd.id),{code:'42501'});
+        await assert.rejects(consent(galleryKey,true),{code:'42501'});
+        await assert.rejects(db.query('select * from social_photo_consents'),{code:'42501'});
+        const pick = flag => db.query('select select_social_photo($1,$2,$3)',[branchDemo.id,sharedId,flag]);
+        await pick(true);
+        assert.equal((await social(branchDemo.id,true)).length,1);
+        await pick(false);
+        assert.deepEqual(await social(branchDemo.id,true),[]);
+        await pick(true);
+        await asUser('authenticated',otherOwnerId);
+        assert.deepEqual(await social(branchHd.id),[]);
+        await assert.rejects(accessPhoto(sharedId),{code:'42501'});
+        await db.exec('reset role; begin');
+        await db.query('delete from download_links where collection_id=$1',[fin1.collection_id]);
+        await db.query("update photo_collections set first_completed_at=now()-interval '8 days',expires_at=now()-interval '1 day' where id=$1",[fin1.collection_id]);
+        await asUser('authenticated',mediaId);
+        assert.deepEqual(await social(),[]);
+        assert.deepEqual(await accessPhoto(sharedId),{});
+        await db.exec('rollback');
+        await asUser('service_role');
+        assert.equal((await consent(galleryKey,true)).active,false);
+        await finalize(true);
+        assert.equal((await consent(galleryKey,false)).active,false);
+        await asUser('authenticated',mediaId);
+        assert.deepEqual(await social(),[]);
+        assert.deepEqual(await accessPhoto(sharedId),{});
+        await assert.rejects(pick(true),/Social photo unavailable/);
         const inventory = async () => {
             await db.exec('reset role');
             const row = await one('select paper_remaining, ink_remaining_percent from booths where id=$1', [boothA.id]);

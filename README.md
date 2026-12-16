@@ -12,7 +12,7 @@ Nếu dùng chung dự án Supabase đã cấu hình, bỏ qua phần này.
 
 1. Trên GitHub, mở **[database/install.sql](database/install.sql)** rồi chọn **Download raw file**. Nếu đã tải mã nguồn, dùng ngay tệp trong thư mục `database`.
 2. Trong **dự án Supabase mới**, mở **SQL Editor → New query**. Mở tệp vừa tải bằng trình soạn thảo văn bản, sao chép toàn bộ nội dung vào truy vấn rồi bấm **Run** một lần.
-3. Kiểm tra kết quả có dòng **DEMO | K02**. Tệp đã bao gồm cấu trúc bảng, phân quyền, dữ liệu mẫu và các migration 001–014. Không chạy thêm migration hay tệp rollback trên bản cài mới.
+3. Kiểm tra kết quả có dòng **DEMO | K02**. Tệp đã bao gồm cấu trúc bảng, phân quyền, dữ liệu mẫu và các migration 001–015. Không chạy thêm migration hay tệp rollback trên bản cài mới.
 
 ### Tạo tài khoản chủ đầu tiên cho dự án mới
 
@@ -39,9 +39,10 @@ Nếu cơ sở dữ liệu đã có PhotoRain, chỉ áp dụng các tệp còn 
 
 | Đã áp dụng đến | Các tệp cần chạy theo thứ tự |
 | --- | --- |
-| 011 | [012_revenue_controls.sql](database/migrations/012_revenue_controls.sql), [013_close_paid_transactions.sql](database/migrations/013_close_paid_transactions.sql), [014_payment_and_account_audit.sql](database/migrations/014_payment_and_account_audit.sql) |
-| 012_revenue_controls | [013_close_paid_transactions.sql](database/migrations/013_close_paid_transactions.sql), [014_payment_and_account_audit.sql](database/migrations/014_payment_and_account_audit.sql) |
-| 013 | [014_payment_and_account_audit.sql](database/migrations/014_payment_and_account_audit.sql) |
+| 011 | [012_revenue_controls.sql](database/migrations/012_revenue_controls.sql), [013_close_paid_transactions.sql](database/migrations/013_close_paid_transactions.sql), [014_payment_and_account_audit.sql](database/migrations/014_payment_and_account_audit.sql), [015_social_photo_consent.sql](database/migrations/015_social_photo_consent.sql) |
+| 012_revenue_controls | [013_close_paid_transactions.sql](database/migrations/013_close_paid_transactions.sql), [014_payment_and_account_audit.sql](database/migrations/014_payment_and_account_audit.sql), [015_social_photo_consent.sql](database/migrations/015_social_photo_consent.sql) |
+| 013 | [014_payment_and_account_audit.sql](database/migrations/014_payment_and_account_audit.sql), [015_social_photo_consent.sql](database/migrations/015_social_photo_consent.sql) |
+| 014 | [015_social_photo_consent.sql](database/migrations/015_social_photo_consent.sql) |
 
 Tệp `012_resume_print.sql` của bản cũ khác với `012_revenue_controls.sql`. Nếu đã cài hàm in thủ công cũ và chưa gỡ, chạy [rollback_resume_print.sql](database/rollback_resume_print.sql) rồi áp dụng các migration còn thiếu ở trên.
 
@@ -52,6 +53,14 @@ Trong **Đối soát & chốt ca**, nhân viên mở **Ca đã kết thúc của
 Chủ cửa hàng và quản lý có thể chọn phạm vi **Toàn cửa hàng** rồi nhấn **Xem báo cáo**. Tổng chỉ bao gồm các cơ sở tài khoản đang được phép quản lý. Nhấn tên cơ sở để xem chi tiết trong cùng khoảng thời gian.
 
 Chủ cơ sở hoặc quản lý mở **Ca đã chốt**, nhập tổng tiền từ báo cáo VNPay cùng cơ sở và khoảng thời gian. Nếu số tiền khác doanh thu đã chốt, cần giải trình trước khi xác nhận đối soát. Mỗi ca lưu một kết quả đối soát riêng. Các khoản ghi nhận sau khi chốt được hiển thị riêng. Ứng dụng chưa tự tải báo cáo từ VNPay.
+
+### Ảnh khách đồng ý cho đăng lên mạng xã hội
+
+Trong chế độ có xác thực, khách có thể tích ô đồng ý dưới lời nhắn khi xem trước ảnh ghép. Ô này mặc định bỏ trống cho mỗi lượt. Khách vẫn nhận ảnh và in như bình thường nếu bỏ qua. Hệ thống ghi nhận lựa chọn lần đầu hoàn tất đồng bộ. Ảnh cũ vẫn riêng tư.
+
+Trong **Kho tư liệu Media**, chọn **Ảnh khách đã đồng ý** để xem ảnh ghép của cơ sở đang chọn. Nhân viên Media, quản lý và chủ cửa hàng có thể chọn ảnh, lọc **Đã chọn** và tải ảnh ghép. Danh sách dùng chung trong cơ sở. Không tự đăng bài và không sao chép ảnh khách sang kho tư liệu thiết kế.
+
+Khách mở QR nhận ảnh và bấm **Rút lại đồng ý** để chặn các lần xem và tải tiếp theo qua mục Media. Quyền truy cập cũng hết hạn cùng bộ ảnh sau 7 ngày. Trước khi đăng, hãy kiểm tra lại quyền sử dụng. Tệp đã tải và bài đăng bên ngoài cần được xử lý riêng khi khách yêu cầu gỡ.
 
 ### Xuất bảng lương theo tháng
 

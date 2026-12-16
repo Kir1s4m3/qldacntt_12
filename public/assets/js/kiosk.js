@@ -39,6 +39,7 @@ const state = {
     localBlobs: {}, // auth mode { [slot]: Blob }
     color: '#ffffff',
     caption: 'a little moment, a lot of joy.',
+    socialConsent: false,
     busy: false,
     order: null,
     paymentState: 'idle', // idle | pending | failed | expired | paid
@@ -572,6 +573,7 @@ async function persistLocalSessionMeta(stepOverride = state.step, backgroundReco
             caption: state.caption,
             capture_count: captureCount(),
             deliver_shots: deliverShots(),
+            social_consent: stepOverride === 6 && state.socialConsent === true,
             step: stepOverride,
             background_recovery: backgroundRecovery,
         });
@@ -1255,6 +1257,12 @@ function decorateScreen() {
                         placeholder="Một lời nhắn nhỏ…"
                 /></label>
                 <p class="muted">Tối đa 48 ký tự.</p>
+                ${isAuthMode ? `<label class="social-consent">
+                    <input id="social-consent" type="checkbox" autocomplete="off" ${state.socialConsent ? 'checked' : ''}>
+                    <span>Tôi đồng ý cho PhotoRain đăng ảnh ghép này lên mạng xã hội.
+                        <small>Không bắt buộc. Chỉ tích khi mọi người trong ảnh đều đồng ý. Bạn có thể rút lại trên trang nhận ảnh.</small>
+                    </span>
+                </label>` : ''}
             </div>
         </div>`;
     content.querySelectorAll('[data-shot]').forEach(button => {
@@ -1274,6 +1282,9 @@ function decorateScreen() {
                 render();
             })
     );
+    content.querySelector('#social-consent')?.addEventListener('change', event => {
+        state.socialConsent = event.target.checked;
+    });
     content.querySelector('#caption').oninput = (event) => {
         state.caption = event.target.value.slice(0, 48);
         persistLocalSessionMeta(5);
@@ -1371,6 +1382,7 @@ async function syncSessionToCloud() {
                 session_code: state.sessionCode,
                 frame_color: state.color,
                 caption: state.caption,
+                social_consent: state.socialConsent === true,
                 recover_lost_qr: !state.sync?.gallery_url,
             }),
         });
@@ -1701,6 +1713,7 @@ function resetKioskSession() {
         localBlobs: {},
         color: '#ffffff',
         caption: 'a little moment, a lot of joy.',
+        socialConsent: false,
         busy: false,
         order: null,
         paymentState: 'idle',
@@ -1768,6 +1781,7 @@ async function resumeBackgroundRecoverySessions() {
                         session_code: code,
                         frame_color: meta.color || '#ffffff',
                         caption: meta.caption || '',
+                        social_consent: meta.social_consent === true,
                         recover_lost_qr: false,
                     }),
                 });
@@ -1808,6 +1822,7 @@ async function boot() {
             localBlobs = await idb.getSessionBlobs(state.sessionCode);
         } catch {}
 
+        state.socialConsent = localMeta?.step === 6 && localMeta.social_consent === true;
         state.layout = localMeta?.layout || 'standard';
         state.printShots = localMeta?.printShots || [];
         state.template = localMeta?.template || 'classic';
@@ -1859,6 +1874,7 @@ async function boot() {
                         state.camera = order.filter_code || pendingFg.camera || defaultCameraId();
                         state.frame = order.frame_code || pendingFg.frame || defaultFrameId();
                         state.copies = Number(order.print_copies || pendingFg.copies || defaultCopies());
+                        state.socialConsent = pendingFg.step === 6 && pendingFg.social_consent === true;
                         state.layout = pendingFg.layout || 'standard';
                         state.printShots = pendingFg.printShots || [];
                         state.template = pendingFg.template || 'classic';
